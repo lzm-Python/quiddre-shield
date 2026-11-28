@@ -394,7 +394,9 @@ def path_fix(do=True):
         f.write("[HKCU Path]\n" + u + "\n\n[HKLM Path]\n" + s + "\n")
     rep.append("备份：" + bk)
     nu = path_clean(u)
-    rep.append("用户 PATH：%d -> %d 项" % (len(path_parts(u)), len(path_parts(nu)))
+    n1 = len(path_parts(u))
+    n2 = len(path_parts(nu))
+    rep.append("用户 PATH：" + str(n1) + " -> " + str(n2) + " 项")
     if nu and nu != u:
         if do:
             _set_path(winreg.HKEY_CURRENT_USER, r"Environment", nu)
@@ -408,7 +410,9 @@ def path_fix(do=True):
         if ns and ns != s and do:
             _set_path(winreg.HKEY_LOCAL_MACHINE, SYSENV, ns)
             broadcast()
-            rep.append("系统 PATH：%d -> %d 项，已重写" % (len(path_parts(s)), len(path_parts(ns)))
+            s1 = len(path_parts(s))
+            s2 = len(path_parts(ns))
+            rep.append("系统 PATH：" + str(s1) + " -> " + str(s2) + " 项，已重写")
         elif ns == s:
             rep.append("系统 PATH 干净")
     else:
