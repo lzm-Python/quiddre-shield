@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Quiddre Shield 1.2 - 大文件 / 查重 / 微信QQ搬家"""
+"""Quiddre Shield 1.2 - 大文件 / 查重 / 微信QQ搬家（兼转出极客环境模块）"""
 import os, sys, time, hashlib, shutil, subprocess, datetime
 from qs_core import *
+from qs_env import *
 
 MB = 1048576
 GB = 1073741824
@@ -224,3 +225,5 @@ def unmigrate(src):
     os.rename(bos, src)
     log("还原 %s" % src)
     return src
+
+tools_selftest = env_selftest
