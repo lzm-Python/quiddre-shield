@@ -1,7 +1,8 @@
 # -*- coding: utf-8 -*-
-"""Quiddre Shield 1.1 - 主程序"""
+"""Quiddre Shield 1.2 - 主程序"""
 from qs_core import *
 from qs_ui import *
+from qs_tools import *
 
 class Guard(threading.Thread):
     def __init__(self, q):
@@ -46,9 +47,9 @@ class App:
     def __init__(self):
         self.root = tk.Tk()
         self.root.title(f"{APP}  {VER}")
-        self.root.geometry("1040x680")
+        self.root.geometry("1040x700")
         self.root.configure(bg=BG)
-        self.root.minsize(940, 600)
+        self.root.minsize(940, 620)
         self.q = queue.Queue()
         self.guard = Guard(self.q)
         self.guard.enabled = CFG.get("monitor", True)
@@ -88,21 +89,22 @@ class App:
         sb.pack(side="left", fill="y")
         sb.pack_propagate(False)
 
-        logo = tk.Canvas(sb, width=196, height=92, bg=SIDE, highlightthickness=0)
+        logo = tk.Canvas(sb, width=196, height=82, bg=SIDE, highlightthickness=0)
         logo.pack(fill="x")
-        logo.create_polygon(58, 26, 46, 32, 44, 54, 52, 68, 66, 74, 80, 68, 88, 54, 86, 32,
+        logo.create_polygon(58, 22, 46, 28, 44, 50, 52, 64, 66, 70, 80, 64, 88, 50, 86, 28,
                             fill="", outline=ACC, width=2)
-        logo.create_line(52, 44, 60, 44, fill=ACC, width=2)
-        logo.create_line(52, 52, 60, 52, fill=ACC, width=2)
-        logo.create_line(64, 48, 76, 48, fill=ACC2, width=2)
-        logo.create_text(98, 62, text=APP, fill=TXT, font=(FONT, 12, "bold"), anchor="w")
-        logo.create_text(98, 28, text="SHIELD", fill=ACC, font=("Consolas", 8), anchor="w")
+        logo.create_line(52, 40, 60, 40, fill=ACC, width=2)
+        logo.create_line(52, 48, 60, 48, fill=ACC, width=2)
+        logo.create_line(64, 44, 76, 44, fill=ACC2, width=2)
+        logo.create_text(98, 58, text=APP, fill=TXT, font=(FONT, 12, "bold"), anchor="w")
+        logo.create_text(98, 24, text="SHIELD", fill=ACC, font=("Consolas", 8), anchor="w")
 
         tk.Frame(sb, bg=LINE, height=1).pack(fill="x", padx=14)
         for k, t in (("auto", "自启守卫"), ("mem", "内存"), ("junk", "垃圾清理"),
-                     ("scan", "文件扫描"), ("log", "日志")):
+                     ("big", "大文件"), ("dup", "查重"), ("move", "搬家"),
+                     ("scan", "文件扫描"), ("env", "极客环境"), ("log", "日志")):
             n = Nav(sb, t, lambda kk=k: self.go(kk))
-            n.pack(fill="x", padx=(8, 0), pady=1)
+            n.pack(fill="x", padx=(8, 0), pady=0)
             self.navs[k] = n
 
         foot = tk.Frame(sb, bg=SIDE)
@@ -132,7 +134,11 @@ class App:
         self.pages["auto"] = self.page_auto(self.body)
         self.pages["mem"] = self.page_mem(self.body)
         self.pages["junk"] = self.page_junk(self.body)
+        self.pages["big"] = self.page_big(self.body)
+        self.pages["dup"] = self.page_dup(self.body)
+        self.pages["move"] = self.page_move(self.body)
         self.pages["scan"] = self.page_scan(self.body)
+        self.pages["env"] = self.page_env(self.body)
         self.pages["log"] = self.page_log(self.body)
 
     def card(self, master):
@@ -240,6 +246,234 @@ class App:
         self.txtlog.pack(fill="both", expand=True)
         return p
 
+    # ------- 1.2 新增页 -------
+    def page_big(self, m):
+        p = tk.Frame(m, bg=BG)
+        t = self.toolbar(p)
+        t.configure(bg=BG)
+        Btn(t, "扫描大文件", self.do_big, "green").pack(side="left", padx=(0, 8))
+        Btn(t, "去清缓存", lambda: self.go("junk")).pack(side="left", padx=(0, 8))
+        Btn(t, "打开目录", self.open_sel).pack(side="left")
+        self.lbl_b = tk.Label(t, text="≥200 MB", bg=BG, fg=DIM, font=(FONT, 9))
+        self.lbl_b.pack(side="right")
+        c = self.card(p)
+        c.pack(fill="both", expand=True)
+        self.tv4 = self.tree(c, [("s", 110, "大小 MB"), ("d", 80, "盘"), ("p", 640, "路径")])
+        return p
+
+    def open_sel(self):
+        for tv, col in ((getattr(self, "tv4", None), 2), (getattr(self, "tv5", None), 3),
+                        (getattr(self, "tv6", None), 3)):
+            if tv is None:
+                continue
+            sel = tv.selection()
+            if sel:
+                v = tv.item(sel[0], "values")
+                try:
+                    p = str(v[col]).split("  [")[0]
+                    os.startfile(os.path.dirname(p))
+                except Exception:
+                    pass
+                return
+        messagebox.showinfo(APP, "先选一行")
+
+    def do_big(self):
+        self.lbl_b.configure(text="扫描中…")
+        def run():
+            try:
+                rows = big_files(drives(), 200, 400, lambda c: self.lbl_b.configure(text="已扫 %d" % c))
+                out = [("%.0f" % (s / MB), os.path.splitdrive(p)[0], p) for s, p in rows]
+                self.fill(self.tv4, out)
+                self.lbl_b.configure(text="%d 个，共 %.1f GB" % (len(out), sum(s for s, p in rows) / GB))
+                log("大文件 %d 个" % len(out))
+            except Exception:
+                self.lbl_b.configure(text="失败")
+                log(traceback.format_exc())
+        threading.Thread(target=run, daemon=True).start()
+
+    def page_dup(self, m):
+        p = tk.Frame(m, bg=BG)
+        t = self.toolbar(p)
+        t.configure(bg=BG)
+        Btn(t, "扫描重复", self.do_dup, "green").pack(side="left", padx=(0, 8))
+        Btn(t, "删多余副本", self.del_dup, "red").pack(side="left")
+        self.lbl_d = tk.Label(t, text="≥1 MB", bg=BG, fg=DIM, font=(FONT, 9))
+        self.lbl_d.pack(side="right")
+        c = self.card(p)
+        c.pack(fill="both", expand=True)
+        self.tv5 = self.tree(c, [("n", 70, "份数"), ("s", 110, "单份 MB"),
+                                 ("w", 110, "浪费 MB"), ("p", 540, "保留这份")])
+        return p
+
+    def show_dups(self):
+        g = getattr(self, "dups", [])
+        out = [(len(ps), "%.1f" % (sz / MB), "%.0f" % (sz * (len(ps) - 1) / MB), ps[0])
+               for sz, ps in g]
+        self.fill(self.tv5, out)
+        waste = sum(sz * (len(ps) - 1) for sz, ps in g) / GB
+        self.lbl_d.configure(text="%d 组   可省 %.2f GB" % (len(g), waste))
+
+    def do_dup(self):
+        self.lbl_d.configure(text="扫描中…")
+        def run():
+            try:
+                self.dups = dup_scan(drives(), 1, 300, lambda c: self.lbl_d.configure(text="已扫 %d" % c))
+                self.show_dups()
+                log("查重 %d 组" % len(self.dups))
+            except Exception:
+                self.lbl_d.configure(text="失败")
+                log(traceback.format_exc())
+        threading.Thread(target=run, daemon=True).start()
+
+    def del_dup(self):
+        sel = self.tv5.selection()
+        if not sel or not getattr(self, "dups", None):
+            messagebox.showinfo(APP, "先扫描并选中要处理的组")
+            return
+        n = 0
+        for i in sel:
+            idx = self.tv5.index(i)
+            if idx < len(self.dups):
+                n += len(self.dups[idx][1]) - 1
+        if not messagebox.askyesno(APP, "删掉这 %d 个多余副本？每组保留最早的一份" % n):
+            return
+        gone = 0
+        for i in sel:
+            idx = self.tv5.index(i)
+            if idx >= len(self.dups):
+                continue
+            for p in self.dups[idx][1][1:]:
+                try:
+                    os.remove(p)
+                    gone += 1
+                except OSError:
+                    pass
+        log("删重复 %d 个" % gone)
+        messagebox.showinfo(APP, "删了 %d 个" % gone)
+        self.dups = [g for g in self.dups if len(g[1]) > 1]
+        self.show_dups()
+
+    def page_move(self, m):
+        p = tk.Frame(m, bg=BG)
+        c = self.card(p)
+        c.pack(fill="both", expand=True)
+        t = self.toolbar(c)
+        Btn(t, "扫描", self.do_mv_scan, "green").pack(side="left", padx=(0, 8))
+        Btn(t, "开始搬家", self.do_mv, "green").pack(side="left", padx=(0, 8))
+        Btn(t, "还原", self.do_mv_back, "red").pack(side="left")
+        self.lbl_mv = tk.Label(t, text="复制 → 校验 → 改链接", bg=CARD, fg=DIM, font=(FONT, 9))
+        self.lbl_mv.pack(side="right")
+        self.tv6 = self.tree(c, [("n", 170, "项目"), ("s", 110, "大小 GB"),
+                                 ("f", 90, "文件数"), ("p", 480, "路径")])
+        return p
+
+    def do_mv_scan(self):
+        try:
+            self.mvt = move_targets()
+            rows = [(t["label"], "%.2f" % (t["size"] / GB), t["files"],
+                     t["path"] + "  [" + t["state"] + "]") for t in self.mvt]
+            self.fill(self.tv6, rows, lambda i, r: r[3].find("[已搬走") >= 0)
+            self.lbl_mv.configure(text="%d 项，目标盘 %s" % (len(rows), spare_drive() or "无"))
+        except Exception:
+            log(traceback.format_exc())
+
+    def do_mv(self):
+        sel = self.tv6.selection()
+        if not sel:
+            messagebox.showinfo(APP, "先扫描并选中一项")
+            return
+        idx = self.tv6.index(sel[0])
+        items = getattr(self, "mvt", [])
+        if idx >= len(items):
+            return
+        it = items[idx]
+        dst = spare_drive()
+        if not dst:
+            messagebox.showwarning(APP, "没有第二个可用的盘")
+            return
+        if busy():
+            messagebox.showwarning(APP, "微信或 QQ 还开着，先关掉再搬")
+            return
+        if not messagebox.askyesno(APP, "把\n%s\n搬到 %sQuiddreMoved\n\n复制完会逐文件校验，原目录改名留作备份，"
+                                        "原位置改成链接。微信/QQ 必须处于关闭状态。继续？" % (it["path"], dst)):
+            return
+        self.lbl_mv.configure(text="复制中…")
+        def run():
+            try:
+                d, sz = migrate(it["path"], dst, lambda s: self.lbl_mv.configure(text=s))
+                self.lbl_mv.configure(text="完成 " + d)
+                messagebox.showinfo(APP, "搬完了\n%s\n\n原目录备份：%s_qs_old" % (d, it["path"]))
+            except Exception as e:
+                self.lbl_mv.configure(text="失败")
+                messagebox.showwarning(APP, str(e))
+                log("搬家失败 " + str(e))
+            self.do_mv_scan()
+        threading.Thread(target=run, daemon=True).start()
+
+    def do_mv_back(self):
+        sel = self.tv6.selection()
+        if not sel:
+            messagebox.showinfo(APP, "先扫描并选中要还原的一项")
+            return
+        idx = self.tv6.index(sel[0])
+        items = getattr(self, "mvt", [])
+        if idx >= len(items):
+            return
+        it = items[idx]
+        if not messagebox.askyesno(APP, "拆掉链接，把备份目录改回原名：\n" + it["path"]):
+            return
+        try:
+            messagebox.showinfo(APP, "已还原\n" + unmigrate(it["path"]))
+        except Exception as e:
+            messagebox.showwarning(APP, str(e))
+        self.do_mv_scan()
+
+    def page_env(self, m):
+        p = tk.Frame(m, bg=BG)
+        t = self.toolbar(p)
+        t.configure(bg=BG)
+        Btn(t, "检查", self.do_env, "green").pack(side="left", padx=(0, 8))
+        Btn(t, "修复 PATH", self.do_fix_path, "green").pack(side="left", padx=(0, 8))
+        Btn(t, "备份目录", lambda: os.startfile(HOME)).pack(side="left")
+        c = self.card(p)
+        c.pack(fill="both", expand=True)
+        self.txtenv = tk.Text(c, bg=BG, fg=TXT, bd=0, font=("Consolas", 9), wrap="word",
+                              padx=14, pady=12, insertbackground=TXT)
+        sb = ttk.Scrollbar(c, orient="vertical", command=self.txtenv.yview, style="Sbar")
+        self.txtenv.configure(yscrollcommand=sb.set)
+        self.txtenv.pack(side="left", fill="both", expand=True)
+        sb.pack(side="right", fill="y")
+        return p
+
+    def do_env(self):
+        self.txtenv.delete("1.0", "end")
+        self.txtenv.insert("end", "扫描中…\n")
+        def run():
+            try:
+                s = env_report()
+                self.txtenv.delete("1.0", "end")
+                self.txtenv.insert("end", s)
+                log("极客环境检查")
+            except Exception:
+                self.txtenv.delete("1.0", "end")
+                self.txtenv.insert("end", traceback.format_exc())
+        threading.Thread(target=run, daemon=True).start()
+
+    def do_fix_path(self):
+        i = path_issues(path_raw(winreg.HKEY_CURRENT_USER, r"Environment"))
+        if not messagebox.askyesno(APP, "会重写用户 PATH：删空项、去重复、踢掉不存在的目录。\n"
+                                        "改之前先把两份 PATH 备份到程序目录。\n\n"
+                                        "现在 %d 项，重复 %d，失效 %d。继续？"
+                                        % (i["n"], len(i["dup"]), len(i["gone"]))):
+            return
+        try:
+            s = path_fix(True)
+            self.do_env()
+            messagebox.showinfo(APP, s)
+        except Exception as e:
+            messagebox.showwarning(APP, "改失败：" + str(e))
+            log("修 PATH 失败 " + str(e))
+
     def go(self, k):
         for p in self.pages.values():
             p.pack_forget()
@@ -250,8 +484,12 @@ class App:
         T = {"auto": ("自启守卫", "任何程序写入开机自启都会在这里被拦下"),
              "mem": ("内存", "把后台进程的工作集压出去，数字立刻下来"),
              "junk": ("垃圾清理", "只删一天前的临时文件，回收站整盘清"),
+             "big": ("大文件", "把每个盘里 200MB 以上的东西全揪出来"),
+             "dup": ("查重", "同样的内容留一份，其余的删掉"),
+             "move": ("搬家", "微信/QQ 记录搬到 D 盘，原位置改成链接"),
              "scan": ("文件扫描", "先建基线，再对比出 C 到 G 的每一个新增文件"),
-             "log": ("日志", "拦截、删除、清理都记在这里")}
+             "env": ("极客环境", "查多版本 Python，顺手把 PATH 修干净"),
+             "log": ("日志", "拦截、删除、清理、搬家都记在这里")}
         a, b = T.get(k, ("", ""))
         self.lbl_title.configure(text=a)
         self.lbl_sub.configure(text="   " + b)
@@ -500,6 +738,10 @@ def selftest():
         out.append(f"risk {risk(os.path.join(d, 'fake.exe'), 100, False)}")
         os.remove(os.path.join(d, "a.txt"))
         os.rmdir(d)
+    except Exception:
+        out.append(traceback.format_exc())
+    try:
+        out += tools_selftest()
     except Exception:
         out.append(traceback.format_exc())
     txt = "\n".join(out)
