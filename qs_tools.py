@@ -408,7 +408,7 @@ def path_fix(do=True):
         if ns and ns != s and do:
             _set_path(winreg.HKEY_LOCAL_MACHINE, SYSENV, ns)
             broadcast()
-            rep.append("系统 PATH：%d -> %d 项，已重写" % (len(path_parts(s)), len(path_parts(ns))))
+            rep.append("系统 PATH：%d -> %d 项，已重写" % (len(path_parts(s)), len(path_parts(ns)))
         elif ns == s:
             rep.append("系统 PATH 干净")
     else:
