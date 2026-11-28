@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""Quiddre Shield 1.3
+"""Quiddre Shield 1.4
 自启守卫 / 内存清理 / 垃圾清理 / 文件扫描
 """
 import os, sys, json, time, threading, queue, ctypes, ctypes.wintypes as wt
 import subprocess, datetime, traceback, csv
 
 APP = "Quiddre Shield"
-VER = "1.3"
+VER = "1.4"
 HOME = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "QuiddreShield")
 os.makedirs(HOME, exist_ok=True)
 CFGF = os.path.join(HOME, "config.json")
