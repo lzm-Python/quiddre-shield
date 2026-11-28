@@ -1,9 +1,11 @@
 # -*- coding: utf-8 -*-
-"""Quiddre Shield 1.3 - 主程序"""
+"""Quiddre Shield 1.4 - 主程序"""
 from qs_core import *
 from qs_ui import *
 from qs_tools import *
 from qs_hung import *
+from qs_map import *
+from qs_deep import *
 
 class Guard(threading.Thread):
     def __init__(self, q):
@@ -106,7 +108,8 @@ class App:
 
         tk.Frame(sb, bg=LINE, height=1).pack(fill="x", padx=14)
         for k, t in (("auto", "自启守卫"), ("mem", "内存"), ("hang", "未响应"),
-                     ("junk", "垃圾清理"), ("big", "大文件"), ("dup", "查重"),
+                     ("map", "空间地图"), ("junk", "垃圾清理"), ("deep", "深度清理"),
+                     ("big", "大文件"), ("dup", "查重"),
                      ("move", "搬家"), ("scan", "文件扫描"), ("env", "极客环境"), ("log", "日志")):
             n = Nav(sb, t, lambda kk=k: self.go(kk))
             n.pack(fill="x", padx=(8, 0), pady=0)
@@ -139,7 +142,9 @@ class App:
         self.pages["auto"] = self.page_auto(self.body)
         self.pages["mem"] = self.page_mem(self.body)
         self.pages["hang"] = self.page_hang(self.body)
+        self.pages["map"] = self.page_map(self.body)
         self.pages["junk"] = self.page_junk(self.body)
+        self.pages["deep"] = self.page_deep(self.body)
         self.pages["big"] = self.page_big(self.body)
         self.pages["dup"] = self.page_dup(self.body)
         self.pages["move"] = self.page_move(self.body)
@@ -278,6 +283,195 @@ class App:
                     ok += 1
             self.post(messagebox.showinfo, APP, "已结束 %d 个" % ok)
             self.post(self.do_hang)
+        threading.Thread(target=run, daemon=True).start()
+
+    def page_map(self, m):
+        p = tk.Frame(m, bg=BG)
+        t = self.toolbar(p)
+        t.configure(bg=BG)
+        Btn(t, "扫描", self.do_map, "green").pack(side="left", padx=(0, 8))
+        Btn(t, "返回上级", self.map_up).pack(side="left", padx=(0, 8))
+        Btn(t, "停止", self.stop_job).pack(side="left")
+        self.lbl_map = tk.Label(t, text="左键钻进目录，右键退回", bg=BG, fg=DIM, font=(FONT, 9))
+        self.lbl_map.pack(side="right")
+        c = self.card(p)
+        c.pack(fill="both", expand=True)
+        self.cv = tk.Canvas(c, bg="#080c11", highlightthickness=0)
+        self.cv.pack(fill="both", expand=True, padx=1, pady=1)
+        self.cv.bind("<Button-1>", self.map_click)
+        self.cv.bind("<Button-3>", lambda e: self.map_up())
+        self.cv.bind("<Configure>", lambda e: self.map_draw())
+        self.map_path = []
+        self.map_hits = []
+        return p
+
+    def do_map(self):
+        self.stopj = False
+        self.lbl_map.configure(text="扫描中…")
+        def prog(c):
+            self.post(self.lbl_map.configure, text="已扫 %d 个文件" % c)
+        def run():
+            try:
+                root, n = scan_roots(drives(), prog, lambda: self.stopj)
+                self.post(self.map_set, root, n)
+            except Exception:
+                self.post(self.lbl_map.configure, text="失败")
+                log(traceback.format_exc())
+        threading.Thread(target=run, daemon=True).start()
+
+    def map_set(self, root, n):
+        self.mroot = root
+        self.map_path = [root]
+        self.map_draw()
+        log("空间地图 %d 个文件 %s" % (n, fmt(root.size)))
+
+    def map_draw(self):
+        cv = getattr(self, "cv", None)
+        if cv is None:
+            return
+        cv.delete("all")
+        self.map_hits = []
+        if not getattr(self, "mroot", None):
+            return
+        cur = self.map_path[-1] if self.map_path else self.mroot
+        w = cv.winfo_width()
+        h = cv.winfo_height()
+        if w < 40 or h < 40:
+            return
+        blocks = blocks_of(cur)
+        if not blocks:
+            cv.create_text(w // 2, h // 2, text="这层没有大于 10MB 的东西",
+                           fill=DIM, font=(FONT, 10))
+            self.lbl_map.configure(text="%s    空" % (cur.path or "全部"))
+            return
+        for n, x, y, bw, bh in squarify([(b.size, b) for b in blocks], 2, 2, w - 4, h - 4):
+            if bw < 1 or bh < 1:
+                continue
+            cv.create_rectangle(x, y, x + bw, y + bh, fill=color_of(n),
+                                outline="#05080b", width=1)
+            if bw > 54 and bh > 22:
+                nm = n.name
+                lim = max(3, int(bw / 7))
+                if len(nm) > lim:
+                    nm = nm[:lim] + "…"
+                cv.create_text(x + 5, y + 3, text=nm, fill="#d7e2ee", font=(FONT, 8), anchor="nw")
+                if bh > 40:
+                    cv.create_text(x + 5, y + 18, text=fmt(n.size), fill="#8fa3b8",
+                                   font=(FONT, 7), anchor="nw")
+            self.map_hits.append((x, y, bw, bh, n))
+        self.lbl_map.configure(text="%s    %s" % (cur.path or "全部", fmt(cur.size)))
+
+    def map_click(self, e):
+        for x, y, w, h, n in self.map_hits:
+            if x <= e.x <= x + w and y <= e.y <= y + h:
+                if n.isfile:
+                    try:
+                        os.startfile(os.path.dirname(n.path))
+                    except Exception:
+                        pass
+                    return
+                if not n.kids:
+                    return
+                self.map_path.append(n)
+                self.map_draw()
+                return
+
+    def map_up(self):
+        if len(getattr(self, "map_path", [])) > 1:
+            self.map_path.pop()
+            self.map_draw()
+
+    def page_deep(self, m):
+        p = tk.Frame(m, bg=BG)
+        c = self.card(p)
+        c.pack(fill="both", expand=True)
+        t = self.toolbar(c)
+        Btn(t, "扫描", self.do_deep_scan, "green").pack(side="left", padx=(0, 8))
+        Btn(t, "清理选中", self.do_deep_clean, "red").pack(side="left", padx=(0, 8))
+        Btn(t, "停止", self.stop_job).pack(side="left")
+        self.lbl_dp = tk.Label(t, text="", bg=CARD, fg=DIM, font=(FONT, 9))
+        self.lbl_dp.pack(side="right")
+        self.tv8 = self.tree(c, [("n", 240, "项目"), ("l", 78, "级别"),
+                                 ("s", 100, "大小"), ("f", 80, "文件数"), ("r", 400, "说明")])
+        self.tv8.configure(selectmode="extended")
+        return p
+
+    def do_deep_scan(self):
+        self.stopj = False
+        self.lbl_dp.configure(text="扫描中…")
+        def prog(s):
+            self.post(self.lbl_dp.configure, text="检查 " + s)
+        def run():
+            try:
+                rows = deep_scan(lambda: self.stopj, prog)
+                out = []
+                for r in rows:
+                    lv = {1: "安全", 2: "需管理员", 3: "谨慎", 9: "只读"}.get(r["level"], "?")
+                    sz = "—" if r["size"] < 0 else fmt(r["size"])
+                    cnt = "—" if r["files"] < 0 else r["files"]
+                    out.append((r["name"], lv, sz, cnt, r["note"]))
+                self.post(self.deep_fill, out, rows)
+            except Exception:
+                self.post(self.lbl_dp.configure, text="失败")
+                log(traceback.format_exc())
+        threading.Thread(target=run, daemon=True).start()
+
+    def deep_fill(self, out, rows):
+        self.drows = rows
+        self.fill(self.tv8, out)
+        tot = sum(r["size"] for r in rows if r["size"] > 0)
+        self.lbl_dp.configure(text="%d 项，可清 %s" % (len(out), fmt(tot)))
+
+    def do_deep_clean(self):
+        sel = self.tv8.selection()
+        if not sel or not getattr(self, "drows", None):
+            messagebox.showinfo(APP, "先扫描并选中要清理的项")
+            return
+        keys = []
+        for i in sel:
+            idx = self.tv8.index(i)
+            if idx < len(self.drows):
+                keys.append(self.drows[idx]["key"])
+        items = {it["key"]: it for it in deep_items()}
+        todo = [items[k] for k in keys if k in items and items[k]["level"] != 9]
+        if not todo:
+            messagebox.showinfo(APP, "选中的项里没有能清的")
+            return
+        risky = [t["name"] for t in todo if t["level"] == 3]
+        need = [t["name"] for t in todo if t["level"] == 2]
+        msg = "清理 %d 项？" % len(todo)
+        if risky:
+            msg += "\n\n谨慎项，会丢数据：" + "、".join(risky)
+        if need:
+            msg += "\n\n需要管理员权限：" + "、".join(need)
+            if not is_admin():
+                msg += "\n当前不是管理员，这几项会失败"
+        if not messagebox.askyesno(APP, msg):
+            return
+        self.stopj = False
+        self.lbl_dp.configure(text="清理中…")
+        def prog(s):
+            self.post(self.lbl_dp.configure, text=s)
+        def run():
+            freed = 0
+            fails = []
+            try:
+                for it in todo:
+                    if self.stopj:
+                        break
+                    f, note = clean_one(it, lambda: self.stopj, prog)
+                    freed += f
+                    if note.startswith("失败"):
+                        fails.append(it["name"] + " " + note)
+                    log("深度清理 %s 释放 %.1f MB %s" % (it["name"], f / MB, note))
+            except Exception:
+                log(traceback.format_exc())
+            self.post(self.lbl_dp.configure, text="已释 %s" % fmt(freed))
+            if fails:
+                self.post(messagebox.showwarning, APP, "有 %d 项没成功：\n%s" % (len(fails), "\n".join(fails[:6])))
+            else:
+                self.post(messagebox.showinfo, APP, "清完了，释放 %s" % fmt(freed))
+            self.post(self.do_deep_scan)
         threading.Thread(target=run, daemon=True).start()
 
     def page_junk(self, m):
@@ -588,7 +782,9 @@ class App:
         T = {"auto": ("自启守卫", "任何程序写入开机自启都会在这里被拦下"),
              "mem": ("内存", "把后台进程的工作集压出去，数字立刻下来"),
              "hang": ("未响应", "窗口超过 5 秒不处理消息就列在这里，可一键结束"),
+             "map": ("空间地图", "面积就是占用，点方块往里钻，红的越大越该看它"),
              "junk": ("垃圾清理", "只删一天前的临时文件，回收站整盘清"),
+             "deep": ("深度清理", "系统残留、更新缓存、软件大缓存，按级别分开放手"),
              "big": ("大文件", "把每个盘里 200MB 以上的东西全揪出来"),
              "dup": ("查重", "同样的内容留一份，其余的删掉"),
              "move": ("搬家", "微信/QQ 记录搬到 D 盘，原位置改成链接"),
@@ -901,6 +1097,14 @@ def selftest():
         out.append(traceback.format_exc())
     try:
         out += hung_selftest()
+    except Exception:
+        out.append(traceback.format_exc())
+    try:
+        out += map_selftest()
+    except Exception:
+        out.append(traceback.format_exc())
+    try:
+        out += deep_selftest()
     except Exception:
         out.append(traceback.format_exc())
     txt = "\n".join(out)
