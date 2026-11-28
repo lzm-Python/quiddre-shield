@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Quiddre Shield 1.2 - 大文件 / 查重 / 微信QQ搬家（兼转出极客环境模块）"""
+"""Quiddre Shield 1.3 - 大文件 / 查重 / 微信QQ搬家（兼转出极客环境模块）"""
 import os, sys, time, hashlib, shutil, subprocess, datetime
 from qs_core import *
 from qs_env import *
@@ -10,7 +10,7 @@ MOVABLE = ("WeChat Files", "xwechat_files", "Tencent Files")
 GUARD = ("wechat.exe", "weixin.exe", "wechatapp.exe", "wechatweb.exe",
          "qq.exe", "qqprotect.exe", "tim.exe", "qqnt.exe")
 
-def big_files(roots, min_mb=200, limit=400, prog=None):
+def big_files(roots, min_mb=200, limit=400, prog=None, stop=None):
     th = min_mb * MB
     out = []
     def f(p):
@@ -20,7 +20,7 @@ def big_files(roots, min_mb=200, limit=400, prog=None):
             return
         if sz >= th:
             out.append((sz, p))
-    walk(roots, f, prog)
+    walk(roots, f, prog, stop)
     out.sort(key=lambda x: -x[0])
     return out[:limit]
 
@@ -50,7 +50,7 @@ def fhash(p):
         return ""
     return h.hexdigest()
 
-def dup_scan(roots, min_mb=1, limit=300, prog=None):
+def dup_scan(roots, min_mb=1, limit=300, prog=None, stop=None):
     th = min_mb * MB
     by = {}
     def f(p):
@@ -60,7 +60,7 @@ def dup_scan(roots, min_mb=1, limit=300, prog=None):
             return
         if sz >= th:
             by.setdefault(sz, []).append(p)
-    walk(roots, f, prog)
+    walk(roots, f, prog, stop)
     same = {s: ps for s, ps in by.items() if len(ps) > 1}
     grp = {}
     for sz, ps in same.items():

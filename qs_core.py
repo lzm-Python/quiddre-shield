@@ -1,12 +1,12 @@
 # -*- coding: utf-8 -*-
-"""Quiddre Shield 1.2
+"""Quiddre Shield 1.3
 自启守卫 / 内存清理 / 垃圾清理 / 文件扫描
 """
 import os, sys, json, time, threading, queue, ctypes, ctypes.wintypes as wt
 import subprocess, datetime, traceback, csv
 
 APP = "Quiddre Shield"
-VER = "1.2"
+VER = "1.3"
 HOME = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "QuiddreShield")
 os.makedirs(HOME, exist_ok=True)
 CFGF = os.path.join(HOME, "config.json")
@@ -247,7 +247,7 @@ def clean_table():
     ]
     return [(n, p) for n, p in T if p]
 
-def clean_dir(d, days=1, do=False):
+def clean_dir(d, days=1, do=False, stop=None):
     d = os.path.abspath(d)
     if len(d) <= 3 or not os.path.isdir(d):
         return (0, 0, 0, 0)
@@ -258,6 +258,8 @@ def clean_dir(d, days=1, do=False):
     gone = 0
     root_ok = d.rstrip("\\") + "\\"
     for r, ds, fs in os.walk(d, onerror=lambda e: None):
+        if stop and stop():
+            break
         for f in fs:
             p = os.path.join(r, f)
             try:
@@ -296,11 +298,13 @@ SYSNAME = ("svchost.exe", "lsass.exe", "csrss.exe", "services.exe", "winlogon.ex
 HOT = ("c:\\windows\\temp", "c:\\windows\\tasks", "c:\\users\\public", "c:\\programdata\\",
        "c:\\$recycle.bin", "c:\\windows\\fonts")
 
-def walk(roots, on_file, prog=None):
+def walk(roots, on_file, prog=None, stop=None):
     cnt = 0
     for root in roots:
         stack = [root]
         while stack:
+            if stop and stop():
+                return cnt
             d = stack.pop()
             try:
                 it = os.scandir(d)
@@ -321,8 +325,11 @@ def walk(roots, on_file, prog=None):
                                 continue
                             on_file(e.path)
                             cnt += 1
-                            if prog and cnt % 20000 == 0:
-                                prog(cnt)
+                            if cnt % 20000 == 0:
+                                if stop and stop():
+                                    return cnt
+                                if prog:
+                                    prog(cnt)
                     except Exception:
                         continue
     return cnt
@@ -382,7 +389,7 @@ def risk(p, sz, hit):
         w.append("存在开机执行入口")
     return max(0, min(100, s)), " / ".join(w)
 
-def build_baseline(roots, prog=None):
+def build_baseline(roots, prog=None, stop=None):
     d = {}
     def f(p):
         try:
@@ -390,7 +397,7 @@ def build_baseline(roots, prog=None):
             d[p.lower()] = f"{st.st_size}|{int(st.st_mtime)}"
         except OSError:
             pass
-    n = walk(roots, f, prog)
+    n = walk(roots, f, prog, stop)
     with open(BASEF, "w", encoding="utf-8") as fh:
         json.dump(d, fh)
     return n, len(d)
@@ -402,7 +409,7 @@ def load_baseline():
     except Exception:
         return {}
 
-def scan_diff(roots, prog=None):
+def scan_diff(roots, prog=None, stop=None):
     b = load_baseline()
     if not b:
         raise RuntimeError("还没有基线")
@@ -421,7 +428,7 @@ def scan_diff(roots, prog=None):
                 add.append(p)
         except OSError:
             pass
-    n = walk(roots, f, prog)
+    n = walk(roots, f, prog, stop)
     return add, chg, len(b), n
 
 def persist_targets():
@@ -431,4 +438,3 @@ def persist_targets():
         if t:
             s.add(t)
     return s
-
