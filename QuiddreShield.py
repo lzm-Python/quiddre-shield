@@ -1,8 +1,9 @@
 # -*- coding: utf-8 -*-
-"""Quiddre Shield 1.2 - 主程序"""
+"""Quiddre Shield 1.3 - 主程序"""
 from qs_core import *
 from qs_ui import *
 from qs_tools import *
+from qs_hung import *
 
 class Guard(threading.Thread):
     def __init__(self, q):
@@ -51,6 +52,9 @@ class App:
         self.root.configure(bg=BG)
         self.root.minsize(940, 620)
         self.q = queue.Queue()
+        self.uq = queue.Queue()
+        self.stopj = False
+        self.hung = []
         self.guard = Guard(self.q)
         self.guard.enabled = CFG.get("monitor", True)
         self.guard.start()
@@ -61,6 +65,7 @@ class App:
         self._style()
         self._layout()
         self.root.after(400, self.pump)
+        self.root.after(80, self.drain)
         self.go("auto")
         self.root.after(300, self.refresh_mem)
 
@@ -100,9 +105,9 @@ class App:
         logo.create_text(98, 24, text="SHIELD", fill=ACC, font=("Consolas", 8), anchor="w")
 
         tk.Frame(sb, bg=LINE, height=1).pack(fill="x", padx=14)
-        for k, t in (("auto", "自启守卫"), ("mem", "内存"), ("junk", "垃圾清理"),
-                     ("big", "大文件"), ("dup", "查重"), ("move", "搬家"),
-                     ("scan", "文件扫描"), ("env", "极客环境"), ("log", "日志")):
+        for k, t in (("auto", "自启守卫"), ("mem", "内存"), ("hang", "未响应"),
+                     ("junk", "垃圾清理"), ("big", "大文件"), ("dup", "查重"),
+                     ("move", "搬家"), ("scan", "文件扫描"), ("env", "极客环境"), ("log", "日志")):
             n = Nav(sb, t, lambda kk=k: self.go(kk))
             n.pack(fill="x", padx=(8, 0), pady=0)
             self.navs[k] = n
@@ -133,6 +138,7 @@ class App:
 
         self.pages["auto"] = self.page_auto(self.body)
         self.pages["mem"] = self.page_mem(self.body)
+        self.pages["hang"] = self.page_hang(self.body)
         self.pages["junk"] = self.page_junk(self.body)
         self.pages["big"] = self.page_big(self.body)
         self.pages["dup"] = self.page_dup(self.body)
@@ -140,6 +146,24 @@ class App:
         self.pages["scan"] = self.page_scan(self.body)
         self.pages["env"] = self.page_env(self.body)
         self.pages["log"] = self.page_log(self.body)
+
+    def post(self, fn, *a, **kw):
+        self.uq.put((fn, a, kw))
+
+    def drain(self):
+        for _ in range(60):
+            try:
+                fn, a, kw = self.uq.get_nowait()
+            except queue.Empty:
+                break
+            try:
+                fn(*a, **kw)
+            except Exception:
+                log(traceback.format_exc())
+        self.root.after(70, self.drain)
+
+    def stop_job(self):
+        self.stopj = True
 
     def card(self, master):
         f = tk.Frame(master, bg=CARD, highlightbackground=LINE, highlightthickness=1)
@@ -203,13 +227,67 @@ class App:
                                  ("m", 100, "内存 MB"), ("x", 420, "路径")])
         return p
 
+    def page_hang(self, m):
+        p = tk.Frame(m, bg=BG)
+        c = self.card(p)
+        c.pack(fill="both", expand=True)
+        t = self.toolbar(c)
+        Btn(t, "扫描", self.do_hang, "green").pack(side="left", padx=(0, 8))
+        Btn(t, "结束选中", self.kill_hang, "red").pack(side="left")
+        self.lbl_h = tk.Label(t, text="", bg=CARD, fg=DIM, font=(FONT, 9))
+        self.lbl_h.pack(side="right")
+        self.tv7 = self.tree(c, [("p", 70, "PID"), ("n", 180, "进程"),
+                                 ("t", 460, "窗口标题"), ("s", 90, "状态")])
+        return p
+
+    def do_hang(self):
+        self.stopj = False
+        self.lbl_h.configure(text="扫描中…")
+        def run():
+            try:
+                w = hung_windows()
+                rows = [(x["pid"], proc_name(x["pid"]) or "?", x["title"] or "(无标题)", "未响应") for x in w]
+                self.post(self.fill, self.tv7, rows)
+                self.post(self.lbl_h.configure, text="%d 个未响应窗口" % len(rows))
+                log("未响应窗口 %d 个" % len(rows))
+            except Exception:
+                self.post(self.lbl_h.configure, text="失败")
+                log(traceback.format_exc())
+        threading.Thread(target=run, daemon=True).start()
+
+    def kill_hang(self):
+        sel = self.tv7.selection()
+        if not sel:
+            messagebox.showinfo(APP, "先扫描并选中一个窗口")
+            return
+        rows = [self.tv7.item(i, "values") for i in sel]
+        pids = []
+        for r in rows:
+            try:
+                pids.append(int(r[0]))
+            except Exception:
+                pass
+        if not pids:
+            return
+        if not messagebox.askyesno(APP, "结束这 %d 个进程？未保存的数据会丢失" % len(pids)):
+            return
+        def run():
+            ok = 0
+            for pid in pids:
+                if kill_pid(pid):
+                    ok += 1
+            self.post(messagebox.showinfo, APP, "已结束 %d 个" % ok)
+            self.post(self.do_hang)
+        threading.Thread(target=run, daemon=True).start()
+
     def page_junk(self, m):
         p = tk.Frame(m, bg=BG)
         c = self.card(p)
         c.pack(fill="both", expand=True)
         t = self.toolbar(c)
         Btn(t, "扫描", self.do_scan_junk).pack(side="left", padx=(0, 8))
-        Btn(t, "清理", self.do_clean, "green").pack(side="left")
+        Btn(t, "清理", self.do_clean, "green").pack(side="left", padx=(0, 8))
+        Btn(t, "停止", self.stop_job).pack(side="left")
         self.lbl_j = tk.Label(t, text="", bg=CARD, fg=DIM, font=(FONT, 9))
         self.lbl_j.pack(side="right")
         self.tv3 = self.tree(c, [("n", 340, "项目"), ("s", 130, "可清 MB"), ("c", 110, "文件数")])
@@ -221,7 +299,8 @@ class App:
         t.configure(bg=BG)
         Btn(t, "建基线", self.do_base).pack(side="left", padx=(0, 8))
         Btn(t, "体检", self.do_check, "green").pack(side="left", padx=(0, 8))
-        Btn(t, "导出报告", self.export).pack(side="left")
+        Btn(t, "导出报告", self.export).pack(side="left", padx=(0, 8))
+        Btn(t, "停止", self.stop_job).pack(side="left")
         self.lbl_s = tk.Label(t, text="", bg=BG, fg=DIM, font=(FONT, 9))
         self.lbl_s.pack(side="right")
         c = self.card(p)
@@ -253,7 +332,8 @@ class App:
         t.configure(bg=BG)
         Btn(t, "扫描大文件", self.do_big, "green").pack(side="left", padx=(0, 8))
         Btn(t, "去清缓存", lambda: self.go("junk")).pack(side="left", padx=(0, 8))
-        Btn(t, "打开目录", self.open_sel).pack(side="left")
+        Btn(t, "打开目录", self.open_sel).pack(side="left", padx=(0, 8))
+        Btn(t, "停止", self.stop_job).pack(side="left")
         self.lbl_b = tk.Label(t, text="≥200 MB", bg=BG, fg=DIM, font=(FONT, 9))
         self.lbl_b.pack(side="right")
         c = self.card(p)
@@ -278,16 +358,19 @@ class App:
         messagebox.showinfo(APP, "先选一行")
 
     def do_big(self):
+        self.stopj = False
         self.lbl_b.configure(text="扫描中…")
+        def prog(c):
+            self.post(self.lbl_b.configure, text="已扫 %d" % c)
         def run():
             try:
-                rows = big_files(drives(), 200, 400, lambda c: self.lbl_b.configure(text="已扫 %d" % c))
+                rows = big_files(drives(), 200, 400, prog, lambda: self.stopj)
                 out = [("%.0f" % (s / MB), os.path.splitdrive(p)[0], p) for s, p in rows]
-                self.fill(self.tv4, out)
-                self.lbl_b.configure(text="%d 个，共 %.1f GB" % (len(out), sum(s for s, p in rows) / GB))
+                self.post(self.fill, self.tv4, out)
+                self.post(self.lbl_b.configure, text="%d 个，共 %.1f GB" % (len(out), sum(s for s, p in rows) / GB))
                 log("大文件 %d 个" % len(out))
             except Exception:
-                self.lbl_b.configure(text="失败")
+                self.post(self.lbl_b.configure, text="失败")
                 log(traceback.format_exc())
         threading.Thread(target=run, daemon=True).start()
 
@@ -296,7 +379,8 @@ class App:
         t = self.toolbar(p)
         t.configure(bg=BG)
         Btn(t, "扫描重复", self.do_dup, "green").pack(side="left", padx=(0, 8))
-        Btn(t, "删多余副本", self.del_dup, "red").pack(side="left")
+        Btn(t, "删多余副本", self.del_dup, "red").pack(side="left", padx=(0, 8))
+        Btn(t, "停止", self.stop_job).pack(side="left")
         self.lbl_d = tk.Label(t, text="≥1 MB", bg=BG, fg=DIM, font=(FONT, 9))
         self.lbl_d.pack(side="right")
         c = self.card(p)
@@ -314,14 +398,17 @@ class App:
         self.lbl_d.configure(text="%d 组   可省 %.2f GB" % (len(g), waste))
 
     def do_dup(self):
+        self.stopj = False
         self.lbl_d.configure(text="扫描中…")
+        def prog(c):
+            self.post(self.lbl_d.configure, text="已扫 %d" % c)
         def run():
             try:
-                self.dups = dup_scan(drives(), 1, 300, lambda c: self.lbl_d.configure(text="已扫 %d" % c))
-                self.show_dups()
+                self.dups = dup_scan(drives(), 1, 300, prog, lambda: self.stopj)
+                self.post(self.show_dups)
                 log("查重 %d 组" % len(self.dups))
             except Exception:
-                self.lbl_d.configure(text="失败")
+                self.post(self.lbl_d.configure, text="失败")
                 log(traceback.format_exc())
         threading.Thread(target=run, daemon=True).start()
 
@@ -330,28 +417,33 @@ class App:
         if not sel or not getattr(self, "dups", None):
             messagebox.showinfo(APP, "先扫描并选中要处理的组")
             return
+        idxs = [self.tv5.index(i) for i in sel]
         n = 0
-        for i in sel:
-            idx = self.tv5.index(i)
+        for idx in idxs:
             if idx < len(self.dups):
                 n += len(self.dups[idx][1]) - 1
         if not messagebox.askyesno(APP, "删掉这 %d 个多余副本？每组保留最早的一份" % n):
             return
-        gone = 0
-        for i in sel:
-            idx = self.tv5.index(i)
-            if idx >= len(self.dups):
-                continue
-            for p in self.dups[idx][1][1:]:
-                try:
-                    os.remove(p)
-                    gone += 1
-                except OSError:
-                    pass
-        log("删重复 %d 个" % gone)
-        messagebox.showinfo(APP, "删了 %d 个" % gone)
-        self.dups = [g for g in self.dups if len(g[1]) > 1]
-        self.show_dups()
+        jobs = []
+        for idx in idxs:
+            if idx < len(self.dups):
+                jobs.append((idx, list(self.dups[idx][1][1:])))
+        def run():
+            gone = 0
+            for idx, ps in jobs:
+                for p in ps:
+                    try:
+                        os.remove(p)
+                        gone += 1
+                        keep = [x for x in self.dups[idx][1] if x != p]
+                        self.dups[idx] = (self.dups[idx][0], keep)
+                    except OSError:
+                        pass
+            log("删重复 %d 个" % gone)
+            self.dups = [g for g in self.dups if len(g[1]) > 1]
+            self.post(messagebox.showinfo, APP, "删了 %d 个" % gone)
+            self.post(self.show_dups)
+        threading.Thread(target=run, daemon=True).start()
 
     def page_move(self, m):
         p = tk.Frame(m, bg=BG)
@@ -368,14 +460,21 @@ class App:
         return p
 
     def do_mv_scan(self):
-        try:
-            self.mvt = move_targets()
-            rows = [(t["label"], "%.2f" % (t["size"] / GB), t["files"],
-                     t["path"] + "  [" + t["state"] + "]") for t in self.mvt]
-            self.fill(self.tv6, rows, lambda i, r: r[3].find("[已搬走") >= 0)
-            self.lbl_mv.configure(text="%d 项，目标盘 %s" % (len(rows), spare_drive() or "无"))
-        except Exception:
-            log(traceback.format_exc())
+        def run():
+            try:
+                mt = move_targets()
+                rows = [(t["label"], "%.2f" % (t["size"] / GB), t["files"],
+                         t["path"] + "  [" + t["state"] + "]") for t in mt]
+                sd = spare_drive() or "无"
+                self.post(self.mv_fill, mt, rows, sd)
+            except Exception:
+                log(traceback.format_exc())
+        threading.Thread(target=run, daemon=True).start()
+
+    def mv_fill(self, mt, rows, sd):
+        self.mvt = mt
+        self.fill(self.tv6, rows, lambda i, r: r[3].find("[已搬走") >= 0)
+        self.lbl_mv.configure(text="%d 项，目标盘 %s" % (len(rows), sd))
 
     def do_mv(self):
         sel = self.tv6.selection()
@@ -398,16 +497,18 @@ class App:
                                         "原位置改成链接。微信/QQ 必须处于关闭状态。继续？" % (it["path"], dst)):
             return
         self.lbl_mv.configure(text="复制中…")
+        def prog(s):
+            self.post(self.lbl_mv.configure, text=s)
         def run():
             try:
-                d, sz = migrate(it["path"], dst, lambda s: self.lbl_mv.configure(text=s))
-                self.lbl_mv.configure(text="完成 " + d)
-                messagebox.showinfo(APP, "搬完了\n%s\n\n原目录备份：%s_qs_old" % (d, it["path"]))
+                d, sz = migrate(it["path"], dst, prog)
+                self.post(self.lbl_mv.configure, text="完成 " + d)
+                self.post(messagebox.showinfo, APP, "搬完了\n%s\n\n原目录备份：%s_qs_old" % (d, it["path"]))
             except Exception as e:
-                self.lbl_mv.configure(text="失败")
-                messagebox.showwarning(APP, str(e))
+                self.post(self.lbl_mv.configure, text="失败")
+                self.post(messagebox.showwarning, APP, str(e))
                 log("搬家失败 " + str(e))
-            self.do_mv_scan()
+            self.post(self.do_mv_scan)
         threading.Thread(target=run, daemon=True).start()
 
     def do_mv_back(self):
@@ -445,18 +546,21 @@ class App:
         sb.pack(side="right", fill="y")
         return p
 
+    def txtset(self, w, s):
+        w.configure(state="normal")
+        w.delete("1.0", "end")
+        w.insert("end", s)
+        w.configure(state="disabled")
+
     def do_env(self):
-        self.txtenv.delete("1.0", "end")
-        self.txtenv.insert("end", "扫描中…\n")
+        self.txtset(self.txtenv, "扫描中…\n")
         def run():
             try:
                 s = env_report()
-                self.txtenv.delete("1.0", "end")
-                self.txtenv.insert("end", s)
+                self.post(self.txtset, self.txtenv, s)
                 log("极客环境检查")
             except Exception:
-                self.txtenv.delete("1.0", "end")
-                self.txtenv.insert("end", traceback.format_exc())
+                self.post(self.txtset, self.txtenv, traceback.format_exc())
         threading.Thread(target=run, daemon=True).start()
 
     def do_fix_path(self):
@@ -483,6 +587,7 @@ class App:
         self.cur = k
         T = {"auto": ("自启守卫", "任何程序写入开机自启都会在这里被拦下"),
              "mem": ("内存", "把后台进程的工作集压出去，数字立刻下来"),
+             "hang": ("未响应", "窗口超过 5 秒不处理消息就列在这里，可一键结束"),
              "junk": ("垃圾清理", "只删一天前的临时文件，回收站整盘清"),
              "big": ("大文件", "把每个盘里 200MB 以上的东西全揪出来"),
              "dup": ("查重", "同样的内容留一份，其余的删掉"),
@@ -582,9 +687,18 @@ class App:
         self.refresh_auto()
 
     def refresh_mem(self):
-        rows = [(p["name"], p["pid"], f"{p['mb']:.0f}", p["exe"]) for p in proc_list()]
-        self.fill(self.tv2, rows, lambda i, r: False)
-        self.lbl_mem.configure(text=f"{len(rows)} 个进程")
+        def run():
+            try:
+                ps = proc_list()
+                rows = [(p["name"], p["pid"], "%.0f" % p["mb"], p["exe"]) for p in ps]
+                self.post(self.fill, self.tv2, rows)
+                self.post(self.lbl_mem.configure, text="%d 个进程" % len(rows))
+                self.post(self.mark_crit)
+            except Exception:
+                log(traceback.format_exc())
+        threading.Thread(target=run, daemon=True).start()
+
+    def mark_crit(self):
         for item in self.tv2.get_children():
             v = self.tv2.item(item, "values")
             try:
@@ -600,39 +714,56 @@ class App:
             messagebox.showinfo(APP, "没有可清理的后台进程")
             return
         tot = sum(p["mb"] for p in cand)
-        if not messagebox.askyesno(APP, f"清理 {len(cand)} 个后台进程，共占 {tot:.0f} MB？"):
+        if not messagebox.askyesno(APP, "清理 %d 个后台进程，共占 %.0f MB？" % (len(cand), tot)):
             return
-        ok, freed = trim_many(cand)
-        self.stat["trimmed"] += max(0, freed)
-        self.refresh_mem()
-        messagebox.showinfo(APP, f"已清理 {ok} 个进程，释放约 {freed:.0f} MB")
-        log(f"清内存 {ok} 个，{freed:.0f} MB")
+        self.lbl_mem.configure(text="清理中…")
+        def run():
+            try:
+                ok, freed = trim_many(cand)
+                self.stat["trimmed"] += max(0, freed)
+                log("清内存 %d 个，%.0f MB" % (ok, freed))
+                self.post(messagebox.showinfo, APP, "已清理 %d 个进程，释放约 %.0f MB" % (ok, freed))
+                self.refresh_mem()
+            except Exception:
+                log(traceback.format_exc())
+        threading.Thread(target=run, daemon=True).start()
 
     def do_scan_junk(self):
-        rows = []
-        for n, p in clean_table():
-            old, tot, cnt, _ = clean_dir(p, 1, False)
-            rows.append((n, f"{old/1048576:.1f}", cnt))
-        for d in drives():
-            rb = d + "$Recycle.Bin"
-            if os.path.isdir(rb):
-                old, tot, cnt, _ = clean_dir(rb, 0, False)
-                rows.append((d + " 回收站", f"{old/1048576:.1f}", cnt))
-            for nm in ("temp", "tmp"):
-                p = os.path.join(d, nm)
-                if os.path.isdir(p):
-                    old, tot, cnt, _ = clean_dir(p, 1, False)
-                    if cnt:
-                        rows.append((d + nm, f"{old/1048576:.1f}", cnt))
-        self.fill(self.tv3, rows)
-        total = 0.0
-        for r in rows:
+        self.stopj = False
+        self.lbl_j.configure(text="扫描中…")
+        def run():
+            rows = []
             try:
-                total += float(r[1])
+                for n, p in clean_table():
+                    if self.stopj:
+                        break
+                    old, tot, cnt, _ = clean_dir(p, 1, False, lambda: self.stopj)
+                    rows.append((n, f"{old/MB:.1f}", cnt))
+                for d in drives():
+                    if self.stopj:
+                        break
+                    rb = d + "$Recycle.Bin"
+                    if os.path.isdir(rb):
+                        old, tot, cnt, _ = clean_dir(rb, 0, False, lambda: self.stopj)
+                        rows.append((d + " 回收站", f"{old/MB:.1f}", cnt))
+                    for nm in ("temp", "tmp"):
+                        p = os.path.join(d, nm)
+                        if os.path.isdir(p):
+                            old, tot, cnt, _ = clean_dir(p, 1, False, lambda: self.stopj)
+                            if cnt:
+                                rows.append((d + nm, f"{old/MB:.1f}", cnt))
+                total = 0.0
+                for r in rows:
+                    try:
+                        total += float(r[1])
+                    except Exception:
+                        pass
+                self.post(self.fill, self.tv3, rows)
+                self.post(self.lbl_j.configure, text="可清 %.2f GB    %d 项" % (total / 1024, len(rows)))
             except Exception:
-                pass
-        self.lbl_j.configure(text=f"可清 {total/1024:.2f} GB    {len(rows)} 项")
-        self.upd()
+                self.post(self.lbl_j.configure, text="扫描失败")
+                log(traceback.format_exc())
+        threading.Thread(target=run, daemon=True).start()
 
     def do_clean(self):
         if not self.tv3.get_children():
@@ -640,48 +771,70 @@ class App:
             return
         if not messagebox.askyesno(APP, "确认清理？回收站会被清空，临时文件只删一天前的"):
             return
-        gone = 0
-        for n, p in clean_table():
-            gone += clean_dir(p, 1, True)[3]
-        for d in drives():
-            rb = d + "$Recycle.Bin"
-            if os.path.isdir(rb):
-                try:
-                    subprocess.run(["powershell", "-NoProfile", "-Command",
-                                    f"Clear-RecycleBin -DriveLetter {d[0]} -Force -EA SilentlyContinue"],
-                                   creationflags=0x08000000, timeout=60)
-                    log(f"清空 {d} 回收站")
-                except Exception:
-                    pass
-            for nm in ("temp", "tmp"):
-                p = os.path.join(d, nm)
-                if os.path.isdir(p):
-                    gone += clean_dir(p, 1, True)[3]
-        messagebox.showinfo(APP, f"本次删除约 {gone/1073741824:.2f} GB")
-        self.do_scan_junk()
+        self.stopj = False
+        self.lbl_j.configure(text="清理中…")
+        def run():
+            gone = 0
+            try:
+                for n, p in clean_table():
+                    if self.stopj:
+                        break
+                    gone += clean_dir(p, 1, True, lambda: self.stopj)[3]
+                for d in drives():
+                    if self.stopj:
+                        break
+                    rb = d + "$Recycle.Bin"
+                    if os.path.isdir(rb):
+                        try:
+                            subprocess.run(["powershell", "-NoProfile", "-Command",
+                                            f"Clear-RecycleBin -DriveLetter {d[0]} -Force -EA SilentlyContinue"],
+                                           creationflags=0x08000000, timeout=60)
+                            log(f"清空 {d} 回收站")
+                        except Exception:
+                            pass
+                    for nm in ("temp", "tmp"):
+                        p = os.path.join(d, nm)
+                        if os.path.isdir(p):
+                            gone += clean_dir(p, 1, True, lambda: self.stopj)[3]
+                self.post(self.lbl_j.configure, text="已释 %.2f GB" % (gone / GB))
+                log("清理 %.2f GB" % (gone / GB))
+                self.do_scan_junk()
+            except Exception:
+                self.post(self.lbl_j.configure, text="清理失败")
+                log(traceback.format_exc())
+        threading.Thread(target=run, daemon=True).start()
 
     def do_base(self):
         if not messagebox.askyesno(APP, "建立基线会全盘扫描，需要几分钟，且应在系统干净时做。继续？"):
             return
+        self.stopj = False
+        self.lbl_s.configure(text="扫描中…")
+        def prog(c):
+            self.post(self.lbl_s.configure, text="已扫 %d" % c)
         def run():
             try:
-                n, m = build_baseline(drives(), lambda c: self.lbl_s.configure(text=f"已扫 {c}"))
-                self.lbl_s.configure(text=f"基线完成：{m} 个文件")
-                log(f"基线 {m}")
+                n, m = build_baseline(drives(), prog, lambda: self.stopj)
+                self.post(self.lbl_s.configure, text="基线完成：%d 个文件" % m)
+                log("基线 %d" % m)
             except Exception:
-                self.lbl_s.configure(text="基线失败")
+                self.post(self.lbl_s.configure, text="基线失败")
                 log(traceback.format_exc())
         threading.Thread(target=run, daemon=True).start()
 
     def do_check(self):
-        self.txt.delete("1.0", "end")
+        self.stopj = False
+        self.txtset(self.txt, "扫描中…\n")
         self.lbl_s.configure(text="扫描中…")
+        def prog(c):
+            self.post(self.lbl_s.configure, text="已扫 %d" % c)
         def run():
             try:
-                add, chg, rem, n = scan_diff(drives(), lambda c: self.lbl_s.configure(text=f"已扫 {c}"))
+                add, chg, rem, n = scan_diff(drives(), prog, lambda: self.stopj)
                 tg = persist_targets()
                 res = []
                 for p in add + chg:
+                    if self.stopj:
+                        break
                     try:
                         sz = os.stat(p).st_size
                     except OSError:
@@ -690,16 +843,18 @@ class App:
                     res.append((s, p, why))
                 res.sort(reverse=True)
                 self.last = res
-                self.txt.delete("1.0", "end")
-                self.txt.insert("end", f"新增 {len(add)}    变更 {len(chg)}    消失 {rem}    共扫 {n} 个文件\n\n")
+                lines = ["新增 %d    变更 %d    消失 %d    共扫 %d 个文件" % (len(add), len(chg), rem, n), ""]
                 for s, p, why in res[:150]:
                     if s >= 40:
-                        self.txt.insert("end", f"[{s:3d}] {p}\n       {why}\n")
-                self.lbl_s.configure(text=f"新增 {len(add)} / 变更 {len(chg)} / 高风险 {sum(1 for x in res if x[0]>=60)}")
-                log(f"体检 新增{len(add)} 变更{len(chg)}")
+                        lines.append("[%3d] %s" % (s, p))
+                        lines.append("       " + why)
+                self.post(self.txtset, self.txt, "\n".join(lines) + "\n")
+                self.post(self.lbl_s.configure, text="新增 %d / 变更 %d / 高风险 %d"
+                          % (len(add), len(chg), sum(1 for x in res if x[0] >= 60)))
+                log("体检 新增%d 变更%d" % (len(add), len(chg)))
             except Exception as e:
-                self.lbl_s.configure(text="失败")
-                self.txt.insert("end", f"出错：{e}\n")
+                self.post(self.lbl_s.configure, text="失败")
+                self.post(self.txtset, self.txt, "出错：%s\n" % e)
         threading.Thread(target=run, daemon=True).start()
 
     def export(self):
@@ -742,6 +897,10 @@ def selftest():
         out.append(traceback.format_exc())
     try:
         out += tools_selftest()
+    except Exception:
+        out.append(traceback.format_exc())
+    try:
+        out += hung_selftest()
     except Exception:
         out.append(traceback.format_exc())
     txt = "\n".join(out)
