@@ -34,6 +34,23 @@ Windows 本地安全壳。只观察、只弹窗、只做可撤销的动作，不
 - 谨慎：微信聊天缓存（图片视频会一起删），默认不选，选中会再确认一次。
 - 只读：系统还原点只统计数量，不代删。
 
+## 界面全是矢量
+
+界面没有任何位图：侧栏的 Q 盾标、各页图标、进度条、空间地图的色块，全部是 `tk.Canvas` 现画的线条、圆弧和多边形，缩放屏幕不会糊。整个包内唯一的位图是 `assets/icon.ico`，那是资源管理器和任务栏要用的应用图标，留着。
+
+## 瘦身：11.7 MB → 7.9 MB
+
+大头不是界面，是 Python 运行时。砍掉的东西：
+
+- `libcrypto-3.dll`（4.99 MB）：`hashlib` 默认走 OpenSSL，而查重只用 SHA1。冻结时排除 `_hashlib` / `_ssl` / `ssl`，`hashlib` 自动回落到内置 `_sha1` 实现，算出来的哈希一模一样（自检里会打印哈希值与是否加载 libcrypto）。
+- Tcl/Tk 资源包（约 2.6 MB）：时区库 `tzdata`、语言包 `msgs`、示例程序、tcllib 的 `tcl8` 目录、图片、`tcltest` 全部剔除；编码表只留 utf-8、cp936、ascii、iso8859-1、cp1252、iso8859-15、unicode 这几个。用 `hooks/hook-_tkinter.py` 覆盖官方钩子来过滤。窗口、字体、中文、画布绘图实测正常。
+- `unicodedata`（1.09 MB）、`decimal` / `_decimal`、`lzma` / `_lzma`、`bz2` / `_bz2` 用不到。
+- 标准库里没用的模块：`unittest`、`pydoc`、`doctest`、`lib2to3`、`distutils`、`setuptools`、`pip`、`pkg_resources`、`email`、`http`、`html`、`xml`、`sqlite3`、`pyexpat`。
+
+包内体积从 25.9 MB 降到 16.1 MB，成品 exe 从 11,721,628 降到 7,995,947 字节。
+
+没动的：`python312.dll`、`tcl86t.dll`、`tk86t.dll`、`ucrtbase.dll`、`base_library.zip`、`PYZ`——这些是能跑起来的最小骨架。也没有用 UPX，压缩壳会拉高杀毒软件误报率，对安全工具不划算。
+
 ## 1.3 留下的改动
 
 - 界面线程只画窗口，扫描 / 清理 / 查重 / 搬家 / 体检全走后台线程，算完回主线程填表。
@@ -52,15 +69,22 @@ Windows 本地安全壳。只观察、只弹窗、只做可撤销的动作，不
 | `qs_hung.py` | 未响应窗口检测与结束进程 |
 | `qs_map.py` | 目录树扫描、squarified treemap 布局、配色 |
 | `qs_deep.py` | 深度清理清单、体积统计、分级清理 |
+| `hooks/hook-_tkinter.py` | 覆盖 PyInstaller 官方钩子，剔除 Tcl/Tk 无用数据 |
 
 ## 打包
 
+直接跑 `build.bat`，等价于：
+
 ```
-py -3 -m PyInstaller --noconfirm --clean --onefile --windowed ^
-  --name "Quiddre Shield" --icon <ico 绝对路径> QuiddreShield.py
+python -m PyInstaller --noconfirm --clean --onefile --windowed ^
+  --name "Quiddre Shield" --icon <ico 绝对路径> ^
+  --additional-hooks-dir hooks ^
+  --exclude-module _hashlib --exclude-module _ssl --exclude-module ssl ^
+  --exclude-module unicodedata --exclude-module decimal --exclude-module lzma ^
+  ... QuiddreShield.py
 ```
 
-`build.bat` 已按此写好。图标 ico 必须用绝对路径，相对路径会按 specpath 解析失败。
+`build.bat` 里是完整参数，排除项少一个体积就反弹。图标 ico 必须用绝对路径，相对路径会按 specpath 解析失败。排除 `_hashlib` 后不能再让代码直接 `import _hashlib`，否则会把 libcrypto 又拉回来。
 
 ## 自检
 
@@ -68,4 +92,4 @@ py -3 -m PyInstaller --noconfirm --clean --onefile --windowed ^
 python QuiddreShield.py --selftest
 ```
 
-打印配置路径、自启项数、盘符、进程数、临时文件可清量、基线 walk 计数、风险打分样例、Python 版本、PATH 体检、未响应窗口数、地图块覆盖、深度项命中。
+打印配置路径、自启项数、盘符、进程数、临时文件可清量、基线 walk 计数、风险打分样例、哈希后端、Python 版本、PATH 体检、未响应窗口数、地图块覆盖、深度项命中。瘦身版会打印 `hash 11f6ad8e 后端 builtin`，说明没加载 libcrypto。
