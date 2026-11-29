@@ -82,6 +82,7 @@ namespace QS
         DataGridView gMem;
         List<Core.Proc> memSel = new List<Core.Proc>();
         Label bKill;
+        static bool memRepoll = false;
 
         static readonly Bitmap IC_CORE = MkDot(Color.FromArgb(0x8b, 0x94, 0x9e));
         static readonly Bitmap IC_APP = MkDot(Color.FromArgb(0xe6, 0xed, 0xf3));
@@ -139,7 +140,7 @@ namespace QS
         void BuildMem()
         {
             Panel pg = NewPage("mem");
-            Header(pg, "内存", "按工作集排序：核心进程灰色且禁强杀，普通应用白色可强杀，高占用与可疑进程标红警告");
+            Header(pg, "内存", "对标资源监视器：硬错误/提交/工作集/可共享/专用，按专用降序；悬停看路径，核心灰字禁强杀");
             Panel bar; Panel body = Body(pg, out bar);
             gMem = Grid(body);
             DataGridViewImageColumn ic = new DataGridViewImageColumn();
@@ -149,11 +150,15 @@ namespace QS
             ic.ImageLayout = DataGridViewImageCellLayout.Zoom;
             ic.SortMode = DataGridViewColumnSortMode.NotSortable;
             gMem.Columns.Add(ic);
-            Col(gMem, "pid", "PID", 70, false);
-            Col(gMem, "name", "进程", 200, false);
-            Col(gMem, "mb", "内存 MB", 90, false);
-            Col(gMem, "tag", "判定", 80, false);
-            Col(gMem, "path", "路径", 300, true);
+            Col(gMem, "pid", "PID", 64, false);
+            Col(gMem, "name", "进程", 160, false);
+            Col(gMem, "hard", "硬错误/s", 78, false);
+            Col(gMem, "cm", "提交 MB", 86, false);
+            Col(gMem, "ws", "工作集 MB", 92, false);
+            Col(gMem, "sh", "可共享 MB", 92, false);
+            Col(gMem, "pv", "专用 MB", 84, false);
+            Col(gMem, "tag", "判定", 62, false);
+            gMem.ShowCellToolTips = true;
             Btn(bar, "刷新", delegate { FillMem(); }, false);
             Btn(bar, "压内存", delegate { TrimMem(); }, true);
             bKill = Btn(bar, "强杀", delegate { KillProc(); }, false);
@@ -166,14 +171,40 @@ namespace QS
             FillMem();
         }
 
+        static string MB(long kb)
+        {
+            if (kb <= 0) return "0";
+            return (kb / 1024.0).ToString("0.0");
+        }
+
         void FillMem()
         {
             int keepPid = -1;
             if (gMem.SelectedRows.Count > 0) keepPid = Convert.ToInt32(gMem.SelectedRows[0].Cells[1].Value);
             gMem.Rows.Clear();
             memProcs = Core.Procs();
+            Dictionary<int, MemInfo.Row> mm = MemInfo.Snapshot();
+            long totCm = 0, totWs = 0;
+            bool hasRate = false;
+            foreach (Core.Proc p in memProcs)
+            {
+                MemInfo.Row m;
+                if (mm.TryGetValue(p.Pid, out m))
+                {
+                    p.Mb = m.WsKb / 1024.0;
+                    totCm += m.CommitKb;
+                    totWs += m.WsKb;
+                    if (m.HardPerSec >= 0) hasRate = true;
+                }
+            }
+            memProcs.Sort(delegate(Core.Proc a, Core.Proc b)
+            {
+                MemInfo.Row ma, mb;
+                long pa = mm.TryGetValue(a.Pid, out ma) ? ma.PrivKb : 0;
+                long pb = mm.TryGetValue(b.Pid, out mb) ? mb.PrivKb : 0;
+                return pb.CompareTo(pa);
+            });
             int nCore = 0, nApp = 0, nBad = 0;
-            int firstBad = -1;
             foreach (Core.Proc p in memProcs)
             {
                 string path = "";
@@ -195,7 +226,6 @@ namespace QS
                         tag = sus ? "可疑" : "高占用"; icon = IC_BAD;
                         fg = RED; bg = Color.FromArgb(0x24, 0x13, 0x15);
                         nBad++;
-                        if (firstBad < 0) firstBad = gMem.Rows.Count;
                     }
                     else
                     {
@@ -204,8 +234,16 @@ namespace QS
                         nApp++;
                     }
                 }
-                int idx = gMem.Rows.Add(icon, p.Pid.ToString(), p.Name, p.Mb.ToString("0.0"), tag, path);
+                MemInfo.Row m;
+                string hard = "—", cm = "—", ws = "—", sh = "—", pv = "—";
+                if (mm.TryGetValue(p.Pid, out m))
+                {
+                    cm = MB(m.CommitKb); ws = MB(m.WsKb); sh = MB(m.ShareKb); pv = MB(m.PrivKb);
+                    if (m.HardPerSec >= 0) hard = m.HardPerSec.ToString();
+                }
+                int idx = gMem.Rows.Add(icon, p.Pid.ToString(), p.Name, hard, cm, ws, sh, pv, tag);
                 DataGridViewRow r = gMem.Rows[idx];
+                if (path.Length > 0) foreach (DataGridViewCell c in r.Cells) c.ToolTipText = path;
                 r.DefaultCellStyle.ForeColor = fg;
                 r.DefaultCellStyle.BackColor = bg;
                 r.DefaultCellStyle.SelectionForeColor = fg;
@@ -218,7 +256,16 @@ namespace QS
                     if (Convert.ToInt32(r.Cells[1].Value) == keepPid) { r.Selected = true; break; }
             }
             SyncKill();
-            SetStatus("进程 " + memProcs.Count + "：核心 " + nCore + " / 普通 " + nApp + " / 警告 " + nBad);
+            SetStatus("进程 " + memProcs.Count + "：核心 " + nCore + " / 普通 " + nApp + " / 警告 " + nBad
+                + "   提交合计 " + Core.Fmt(totCm * 1024) + " / 工作集合计 " + Core.Fmt(totWs * 1024));
+            if (!hasRate && !memRepoll)
+            {
+                memRepoll = true;
+                System.Windows.Forms.Timer t = new System.Windows.Forms.Timer();
+                t.Interval = 1200;
+                t.Tick += delegate { t.Stop(); t.Dispose(); memRepoll = false; FillMem(); };
+                t.Start();
+            }
         }
 
         void SyncKill()
