@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """Quiddre Shield 1.2 - 极客环境：多版本 Python 检测 / PATH 体检与修复"""
-import os, sys, shutil, subprocess, ctypes, datetime
+import os, sys, shutil, subprocess, ctypes, datetime, hashlib
 from qs_core import *
 
 SYSENV = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment"
@@ -235,6 +235,12 @@ def env_report():
 
 def env_selftest():
     out = []
+    try:
+        o = hashlib.sha1(b"x").hexdigest()[:8]
+        be = "openssl" if "_hashlib" in sys.modules else "builtin"
+        out.append("hash %s 后端 %s" % (o, be))
+    except Exception:
+        out.append("hash 失败")
     pys = pythons()
     out.append("python %d 个：%s" % (len(pys), " / ".join((p.get("ver") or "?") for p in pys) or "-"))
     iu = path_issues(path_raw(winreg.HKEY_CURRENT_USER, r"Environment"))
