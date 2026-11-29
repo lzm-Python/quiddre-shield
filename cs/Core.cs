@@ -11,7 +11,7 @@ namespace QS
     public static class Core
     {
         public const string APP = "Quiddre Shield";
-        public const string VER = "1.5";
+        public const string VER = "1.5.5";
 
         public static readonly string HOME = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "QuiddreShield");
