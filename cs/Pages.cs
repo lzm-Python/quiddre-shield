@@ -81,30 +81,181 @@ namespace QS
 
         DataGridView gMem;
         List<Core.Proc> memSel = new List<Core.Proc>();
+        Label bKill;
+
+        static readonly Bitmap IC_CORE = MkDot(Color.FromArgb(0x8b, 0x94, 0x9e));
+        static readonly Bitmap IC_APP = MkDot(Color.FromArgb(0xe6, 0xed, 0xf3));
+        static readonly Bitmap IC_BAD = MkTri(Color.FromArgb(0xf8, 0x51, 0x49));
+
+        static Bitmap MkDot(Color c)
+        {
+            Bitmap b = new Bitmap(16, 16);
+            using (Graphics g = Graphics.FromImage(b))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (SolidBrush br = new SolidBrush(c)) g.FillEllipse(br, 3, 3, 10, 10);
+            }
+            return b;
+        }
+
+        static Bitmap MkTri(Color c)
+        {
+            Bitmap b = new Bitmap(16, 16);
+            using (Graphics g = Graphics.FromImage(b))
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                PointF[] pts = new PointF[] { new PointF(8, 2), new PointF(14, 13), new PointF(2, 13) };
+                using (SolidBrush br = new SolidBrush(c)) g.FillPolygon(br, pts);
+            }
+            return b;
+        }
+
+        static bool IsCoreName(string n)
+        {
+            string l = n.ToLower();
+            return l == "memory compression" || l == "secure system";
+        }
+
+        static string ProcPath(int pid)
+        {
+            try
+            {
+                Process p = Process.GetProcessById(pid);
+                string s = p.MainModule.FileName;
+                p.Dispose();
+                return s;
+            }
+            catch { return ""; }
+        }
+
+        static bool Suspect(string path)
+        {
+            if (path.Length == 0) return false;
+            string lp = path.ToLower();
+            return lp.Contains("\\temp\\") || lp.Contains("\\downloads\\") || lp.Contains("\\users\\public\\")
+                || lp.Contains("\\appdata\\local\\temp\\") || lp.Contains("\\$recycle.bin");
+        }
+
         void BuildMem()
         {
             Panel pg = NewPage("mem");
-            Header(pg, "内存", "按工作集排序，跳过关键进程；压内存调 psapi.EmptyWorkingSet");
+            Header(pg, "内存", "按工作集排序：核心进程灰色且禁强杀，普通应用白色可强杀，高占用与可疑进程标红警告");
             Panel bar; Panel body = Body(pg, out bar);
             gMem = Grid(body);
-            Col(gMem, "pid", "PID", 80, false);
-            Col(gMem, "name", "进程", 260, false);
-            Col(gMem, "mb", "内存 MB", 110, false);
-            Col(gMem, "crit", "关键", 70, false);
+            DataGridViewImageColumn ic = new DataGridViewImageColumn();
+            ic.Name = "ic";
+            ic.HeaderText = "";
+            ic.Width = 26;
+            ic.ImageLayout = DataGridViewImageCellLayout.Zoom;
+            ic.SortMode = DataGridViewColumnSortMode.NotSortable;
+            gMem.Columns.Add(ic);
+            Col(gMem, "pid", "PID", 70, false);
+            Col(gMem, "name", "进程", 200, false);
+            Col(gMem, "mb", "内存 MB", 90, false);
+            Col(gMem, "tag", "判定", 80, false);
+            Col(gMem, "path", "路径", 300, true);
             Btn(bar, "刷新", delegate { FillMem(); }, false);
             Btn(bar, "压内存", delegate { TrimMem(); }, true);
+            bKill = Btn(bar, "强杀", delegate { KillProc(); }, false);
+            bKill.Enabled = false;
+            bKill.BackColor = Color.FromArgb(0x2b, 0x31, 0x38);
+            bKill.ForeColor = Color.FromArgb(0x5c, 0x66, 0x72);
             Btn(bar, "停止", delegate { stopFlag = true; SetStatus("已请求停止"); }, false);
             Btn(bar, "只清后台", delegate { TrimBack(); }, false);
+            gMem.SelectionChanged += delegate { SyncKill(); };
             FillMem();
         }
 
         void FillMem()
         {
+            int keepPid = -1;
+            if (gMem.SelectedRows.Count > 0) keepPid = Convert.ToInt32(gMem.SelectedRows[0].Cells[1].Value);
             gMem.Rows.Clear();
             memProcs = Core.Procs();
+            int nCore = 0, nApp = 0, nBad = 0;
             foreach (Core.Proc p in memProcs)
-                Row(gMem, p.Pid.ToString(), p.Name, p.Mb.ToString("0.0"), p.Crit ? "是" : "");
-            SetStatus("进程 " + memProcs.Count + " 个，合计 " + memProcs.Count.ToString() + " 行");
+            {
+                string path = "";
+                string tag;
+                Bitmap icon;
+                Color fg, bg;
+                if (p.Crit || IsCoreName(p.Name))
+                {
+                    tag = "核心"; icon = IC_CORE;
+                    fg = Color.FromArgb(0x8b, 0x94, 0x9e); bg = BG;
+                    nCore++;
+                }
+                else
+                {
+                    if (p.Mb >= 30) path = ProcPath(p.Pid);
+                    bool sus = Suspect(path);
+                    if (sus || p.Mb >= 300)
+                    {
+                        tag = sus ? "可疑" : "高占用"; icon = IC_BAD;
+                        fg = RED; bg = Color.FromArgb(0x24, 0x13, 0x15);
+                        nBad++;
+                    }
+                    else
+                    {
+                        tag = "普通"; icon = IC_APP;
+                        fg = TXT; bg = BG;
+                        nApp++;
+                    }
+                }
+                int idx = gMem.Rows.Add(icon, p.Pid.ToString(), p.Name, p.Mb.ToString("0.0"), tag, path);
+                DataGridViewRow r = gMem.Rows[idx];
+                r.DefaultCellStyle.ForeColor = fg;
+                r.DefaultCellStyle.BackColor = bg;
+                r.DefaultCellStyle.SelectionForeColor = fg;
+                r.DefaultCellStyle.SelectionBackColor = Color.FromArgb(0x1f, 0x2a, 0x36);
+                r.Tag = p;
+            }
+            if (keepPid > 0)
+            {
+                foreach (DataGridViewRow r in gMem.Rows)
+                    if (Convert.ToInt32(r.Cells[1].Value) == keepPid) { r.Selected = true; break; }
+            }
+            SyncKill();
+            SetStatus("进程 " + memProcs.Count + "：核心 " + nCore + " / 普通 " + nApp + " / 警告 " + nBad);
+        }
+
+        void SyncKill()
+        {
+            if (bKill == null) return;
+            bool core = false;
+            bool any = gMem.SelectedRows.Count > 0;
+            foreach (DataGridViewRow r in gMem.SelectedRows)
+            {
+                Core.Proc p = r.Tag as Core.Proc;
+                if (p != null && (p.Crit || IsCoreName(p.Name))) core = true;
+            }
+            bool on = any && !core;
+            bKill.Enabled = on;
+            bKill.BackColor = on ? Color.FromArgb(0x21, 0x26, 0x2d) : Color.FromArgb(0x2b, 0x31, 0x38);
+            bKill.ForeColor = on ? TXT : Color.FromArgb(0x5c, 0x66, 0x72);
+        }
+
+        void KillProc()
+        {
+            if (gMem.SelectedRows.Count == 0) { SetStatus("先选中一行"); return; }
+            DataGridViewRow r = gMem.SelectedRows[0];
+            Core.Proc p = r.Tag as Core.Proc;
+            if (p == null) return;
+            if (p.Crit || IsCoreName(p.Name)) { SetStatus("核心进程不允许强杀：" + p.Name); return; }
+            if (MessageBox.Show("强制结束 " + p.Name + " (" + p.Pid + ")？未保存的数据会丢。", Core.APP,
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            bool ok = false;
+            try
+            {
+                Process pr = Process.GetProcessById(p.Pid);
+                pr.Kill();
+                ok = pr.WaitForExit(5000);
+                pr.Dispose();
+            }
+            catch { }
+            Core.Log("强杀 " + p.Name + " " + p.Pid + " " + (ok ? "成功" : "失败"));
+            SetStatus(ok ? "已强杀 " + p.Name : "强杀失败，可能需要管理员");
+            FillMem();
         }
 
         void TrimMem()
@@ -112,7 +263,7 @@ namespace QS
             List<Core.Proc> sel = new List<Core.Proc>();
             foreach (DataGridViewRow r in gMem.SelectedRows)
             {
-                int pid = Convert.ToInt32(r.Cells[0].Value);
+                int pid = Convert.ToInt32(r.Cells[1].Value);
                 foreach (Core.Proc p in memProcs) if (p.Pid == pid) sel.Add(p);
             }
             if (sel.Count == 0)
@@ -187,7 +338,7 @@ namespace QS
             if (gHang.SelectedRows.Count == 0) { SetStatus("先选中一行"); return; }
             int pid = Convert.ToInt32(gHang.SelectedRows[0].Cells[0].Value);
             string nm = Convert.ToString(gHang.SelectedRows[0].Cells[1].Value);
-            if (MessageBox.Show("结束进程 " + nm + " (" + pid + ")？", Core.APP, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            if (MessageBox.Show("结束进程 " + nm + " (" + pid + ")", Core.APP, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
             bool ok = Hung.Kill(pid);
             Core.Log("结束 " + nm + " " + pid + " " + (ok ? "成功" : "失败"));
             SetStatus(ok ? "已结束 " + nm : "结束失败，可能需要管理员");
