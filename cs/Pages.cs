@@ -1,0 +1,385 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Text;
+using System.Threading;
+using System.Windows.Forms;
+using Microsoft.Win32;
+
+namespace QS
+{
+    public partial class MainForm
+    {
+        // ---------- 各页 ----------
+        void BuildPages()
+        {
+            BuildGuard();
+            BuildMem();
+            BuildHang();
+            BuildMap();
+            BuildJunk();
+            BuildDeep();
+            BuildBig();
+            BuildDup();
+            BuildMove();
+            BuildScan();
+            BuildEnv();
+            BuildLog();
+        }
+
+        DataGridView gGuard;
+        void BuildGuard()
+        {
+            Panel pg = NewPage("guard");
+            Header(pg, "自启守卫", "盯 8 条 Run/RunOnce 注册表路径与两个启动文件夹，新写入的当场弹窗；拒绝即删除");
+            Panel bar; Panel body = Body(pg, out bar);
+            gGuard = Grid(body);
+            Col(gGuard, "src", "来源", 130, false);
+            Col(gGuard, "name", "名称", 190, false);
+            Col(gGuard, "cmd", "内容", 380, true);
+            Col(gGuard, "tgt", "落地目标", 300, true);
+            Btn(bar, "刷新", delegate { FillGuard(); }, false);
+            Btn(bar, "监控开/关", delegate { Core.Monitor = !Core.Monitor; Core.SaveCfg(); SetStatus(Core.Monitor ? "监控已开" : "监控已关"); }, false);
+            Btn(bar, "删除选中", delegate { DelGuardRow(); }, false);
+            Btn(bar, "白名单清空", delegate { Core.White.Clear(); Core.SaveCfg(); SetStatus("白名单已清空"); }, false);
+            FillGuard();
+        }
+
+        void FillGuard()
+        {
+            gGuard.Rows.Clear();
+            Dictionary<string, string> r = Core.ReadRuns();
+            foreach (KeyValuePair<string, string> kv in r)
+            {
+                string[] sp = kv.Key.Split('|');
+                string t = Core.TargetOf(kv.Value);
+                Row(gGuard, sp[0], sp[1], kv.Value, t);
+            }
+            foreach (KeyValuePair<string, string> kv in Core.ReadStartup())
+            {
+                string[] sp = kv.Key.Split('|');
+                Row(gGuard, sp[0], sp[1], kv.Value, kv.Value);
+            }
+            SetStatus("自启项 " + gGuard.Rows.Count + " 个   监控" + (Core.Monitor ? "开" : "关") + "   白名单 " + Core.White.Count);
+        }
+
+        void DelGuardRow()
+        {
+            if (gGuard.SelectedRows.Count == 0) return;
+            DataGridViewRow r = gGuard.SelectedRows[0];
+            string src = Convert.ToString(r.Cells[0].Value);
+            string nm = Convert.ToString(r.Cells[1].Value);
+            if (MessageBox.Show("删除这条自启？\r\n" + src + "\\" + nm, Core.APP, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            bool ok = src == "启动文件夹" ? Core.DelStartup(nm) : Core.DelRun(src, nm);
+            SetStatus(ok ? "已删除 " + nm : "删除失败 " + nm);
+            FillGuard();
+        }
+
+        DataGridView gMem;
+        List<Core.Proc> memSel = new List<Core.Proc>();
+        void BuildMem()
+        {
+            Panel pg = NewPage("mem");
+            Header(pg, "内存", "按工作集排序，跳过关键进程；压内存调 psapi.EmptyWorkingSet");
+            Panel bar; Panel body = Body(pg, out bar);
+            gMem = Grid(body);
+            Col(gMem, "pid", "PID", 80, false);
+            Col(gMem, "name", "进程", 260, false);
+            Col(gMem, "mb", "内存 MB", 110, false);
+            Col(gMem, "crit", "关键", 70, false);
+            Btn(bar, "刷新", delegate { FillMem(); }, false);
+            Btn(bar, "压内存", delegate { TrimMem(); }, true);
+            Btn(bar, "停止", delegate { stopFlag = true; SetStatus("已请求停止"); }, false);
+            Btn(bar, "只清后台", delegate { TrimBack(); }, false);
+            FillMem();
+        }
+
+        void FillMem()
+        {
+            gMem.Rows.Clear();
+            memProcs = Core.Procs();
+            foreach (Core.Proc p in memProcs)
+                Row(gMem, p.Pid.ToString(), p.Name, p.Mb.ToString("0.0"), p.Crit ? "是" : "");
+            SetStatus("进程 " + memProcs.Count + " 个，合计 " + memProcs.Count.ToString() + " 行");
+        }
+
+        void TrimMem()
+        {
+            List<Core.Proc> sel = new List<Core.Proc>();
+            foreach (DataGridViewRow r in gMem.SelectedRows)
+            {
+                int pid = Convert.ToInt32(r.Cells[0].Value);
+                foreach (Core.Proc p in memProcs) if (p.Pid == pid) sel.Add(p);
+            }
+            if (sel.Count == 0)
+            {
+                foreach (Core.Proc p in memProcs) if (!p.Crit && p.Mb >= Core.MinWsMb) sel.Add(p);
+            }
+            if (sel.Count == 0) { SetStatus("没有可压的进程"); return; }
+            SetStatus("压 " + sel.Count + " 个进程…");
+            Bg(delegate
+            {
+                double saved;
+                int ok = Core.TrimMany(sel, out saved);
+                Core.Log("压内存 " + ok + " 个，省 " + saved.ToString("0") + " MB");
+                UI(delegate
+                {
+                    SetStatus("压了 " + ok + " 个，回收 " + saved.ToString("0") + " MB");
+                    FillMem();
+                });
+            });
+        }
+
+        void TrimBack()
+        {
+            List<Core.Proc> sel = new List<Core.Proc>();
+            foreach (Core.Proc p in memProcs) if (!p.Crit && p.Mb >= 30) sel.Add(p);
+            if (sel.Count == 0) { SetStatus("没有可压的后台进程"); return; }
+            SetStatus("压 " + sel.Count + " 个后台进程…");
+            Bg(delegate
+            {
+                double saved;
+                int ok = Core.TrimMany(sel, out saved);
+                UI(delegate
+                {
+                    SetStatus("后台压了 " + ok + " 个，回收 " + saved.ToString("0") + " MB");
+                    FillMem();
+                });
+            });
+        }
+
+        DataGridView gHang;
+        List<HungWin> hangList = new List<HungWin>();
+        void BuildHang()
+        {
+            Panel pg = NewPage("hang");
+            Header(pg, "未响应", "枚举可见窗口，用 IsHungAppWindow 找出卡死的窗，可结束选中进程");
+            Panel bar; Panel body = Body(pg, out bar);
+            gHang = Grid(body);
+            Col(gHang, "pid", "PID", 80, false);
+            Col(gHang, "proc", "进程", 200, false);
+            Col(gHang, "title", "窗口标题", 500, true);
+            Btn(bar, "扫描", delegate
+            {
+                SetStatus("枚举窗口…");
+                Bg(delegate
+                {
+                    List<HungWin> ls = Hung.Windows();
+                    UI(delegate
+                    {
+                        hangList = ls;
+                        gHang.Rows.Clear();
+                        foreach (HungWin w in ls) Row(gHang, w.Pid.ToString(), w.Proc, w.Title);
+                        SetStatus("未响应窗口 " + ls.Count + " 个");
+                    });
+                });
+            }, false);
+            Btn(bar, "结束选中", delegate { KillHang(); }, false);
+            SetStatus("点扫描开始");
+        }
+
+        void KillHang()
+        {
+            if (gHang.SelectedRows.Count == 0) { SetStatus("先选中一行"); return; }
+            int pid = Convert.ToInt32(gHang.SelectedRows[0].Cells[0].Value);
+            string nm = Convert.ToString(gHang.SelectedRows[0].Cells[1].Value);
+            if (MessageBox.Show("结束进程 " + nm + " (" + pid + ")？", Core.APP, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            bool ok = Hung.Kill(pid);
+            Core.Log("结束 " + nm + " " + pid + " " + (ok ? "成功" : "失败"));
+            SetStatus(ok ? "已结束 " + nm : "结束失败，可能需要管理员");
+        }
+
+        void BuildMap()
+        {
+            Panel pg = NewPage("map");
+            Header(pg, "空间地图", "面积等于字节；左键点块钻进下一层，右键或按钮退回上一级");
+            Panel bar; Panel body = Body(pg, out bar);
+            cvs = new DBPanel();
+            cvs.Dock = DockStyle.Fill;
+            cvs.BackColor = Color.FromArgb(0x08, 0x0c, 0x11);
+            cvs.Paint += MapPaint;
+            cvs.MouseClick += MapClick;
+            body.Controls.Add(cvs);
+            mapInfo = new Label();
+            mapInfo.Dock = DockStyle.Bottom;
+            mapInfo.Height = 24;
+            mapInfo.BackColor = BG;
+            mapInfo.ForeColor = DIM;
+            mapInfo.TextAlign = ContentAlignment.MiddleLeft;
+            body.Controls.Add(mapInfo);
+            mapInfo.BringToFront();
+            Btn(bar, "扫描全盘", delegate { ScanMap(null); }, true);
+            Btn(bar, "重回顶层", delegate { if (mapRoot != null) { mapCur = mapRoot; mapStack.Clear(); Redraw(); } }, false);
+            Btn(bar, "停止", delegate { stopFlag = true; SetStatus("已请求停止"); }, false);
+            Btn(bar, "打开其他盘", delegate { ScanMap("other"); }, false);
+        }
+
+        void ScanMap(string unused)
+        {
+            List<string> roots = Core.Drives();
+            SetStatus("扫描盘 " + string.Join(" ", roots.ToArray()) + "…");
+            Bg(delegate
+            {
+                long files;
+                Node root = Map.ScanRoots(roots, delegate (long n) { UI(delegate { SetStatus("已扫 " + n + " 个文件"); }); }, Stopped, out files);
+                UI(delegate
+                {
+                    mapRoot = root; mapCur = root; mapStack.Clear(); Redraw();
+                    Core.Log("空间地图 " + files + " 个文件 " + Core.Fmt((long)root.Size));
+                });
+            });
+        }
+
+        void Redraw()
+        {
+            mapBlocks.Clear();
+            if (mapCur != null && cvs.ClientSize.Width > 0)
+            {
+                List<Node> kids = Map.BlocksOf(mapCur);
+                mapBlocks = Map.Layout(kids, 0, 0, cvs.ClientSize.Width, cvs.ClientSize.Height);
+            }
+            cvs.Invalidate();
+            if (mapCur == null) mapInfo.Text = "还没扫描";
+            else mapInfo.Text = mapCur.Name + "   " + Core.Fmt((long)mapCur.Size) + "   块 " + mapBlocks.Count + (mapCur.IsFile ? "   文件" : "");
+        }
+
+        void MapPaint(object s, PaintEventArgs e)
+        {
+            Graphics g = e.Graphics;
+            foreach (Block b in mapBlocks)
+            {
+                Color c = Map.ColorOf(b.Node);
+                using (SolidBrush br = new SolidBrush(c)) g.FillRectangle(br, b.X, b.Y, b.W - 1, b.H - 1);
+                if (b.W > 70 && b.H > 26)
+                {
+                    using (SolidBrush t = new SolidBrush(Color.FromArgb(0xd8, 0xdd, 0xe4)))
+                        g.DrawString(Core.Fmt(b.Node.Size) + "  " + b.Node.Name, new Font("Microsoft YaHei UI", 8), t, b.X + 4, b.Y + 3);
+                }
+            }
+        }
+
+        void MapClick(object s, MouseEventArgs e)
+        {
+            if (e.Button == MouseButtons.Right)
+            {
+                if (mapStack.Count > 0) { mapCur = mapStack.Pop(); Redraw(); }
+                return;
+            }
+            foreach (Block b in mapBlocks)
+            {
+                if (e.X >= b.X && e.X <= b.X + b.W && e.Y >= b.Y && e.Y <= b.Y + b.H)
+                {
+                    if (b.Node.IsFile)
+                    {
+                        try { Process.Start("explorer.exe", "/select,\"" + b.Node.Path + "\""); } catch { }
+                    }
+                    else if (b.Node.Kids.Count > 0)
+                    {
+                        mapStack.Push(mapCur);
+                        mapCur = b.Node;
+                        Redraw();
+                    }
+                    return;
+                }
+            }
+        }
+
+        DataGridView gJunk;
+        List<string[]> junkRows = new List<string[]>();
+        void BuildJunk()
+        {
+            Panel pg = NewPage("junk");
+            Header(pg, "垃圾清理", "只清一天前的临时文件、浏览器缓存、崩溃转储、更新缓存；各盘回收站整盘清空");
+            Panel bar; Panel body = Body(pg, out bar);
+            gJunk = Grid(body);
+            Col(gJunk, "n", "项目", 220, false);
+            Col(gJunk, "p", "路径", 420, true);
+            Col(gJunk, "sz", "可清", 110, false);
+            Col(gJunk, "cnt", "文件数", 90, false);
+            Btn(bar, "扫描", delegate { ScanJunk(); }, false);
+            Btn(bar, "清理选中", delegate { CleanJunk(false); }, true);
+            Btn(bar, "扫描并清理", delegate { CleanJunk(true); }, false);
+            Btn(bar, "清回收站", delegate { ClearBins(); }, false);
+        }
+
+        void ScanJunk()
+        {
+            SetStatus("扫描临时文件…");
+            Bg(delegate
+            {
+                List<string[]> tb = Core.CleanTable();
+                List<string[]> rows = new List<string[]>();
+                long tot = 0;
+                foreach (string[] t in tb)
+                {
+                    if (t[1].Length == 0) continue;
+                    long[] r = Core.CleanDir(t[1], 1, false, Stopped);
+                    tot += r[0];
+                    rows.Add(new string[] { t[0], t[1], Core.Fmt(r[0]), r[2].ToString() });
+                }
+                UI(delegate
+                {
+                    junkRows = rows;
+                    gJunk.Rows.Clear();
+                    foreach (string[] r in rows) gJunk.Rows.Add(r);
+                    SetStatus("可清 " + Core.Fmt(tot) + "，共 " + rows.Count + " 项");
+                });
+            });
+        }
+
+        void CleanJunk(bool auto)
+        {
+            bool all = true;
+            if (!auto)
+            {
+                all = gJunk.SelectedRows.Count == 0;
+            }
+            if (!auto && MessageBox.Show("清理选中的临时文件（一天前的）？", Core.APP, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            List<string[]> todo = new List<string[]>();
+            if (auto) todo = junkRows;
+            else if (all) todo = junkRows;
+            else
+            {
+                foreach (DataGridViewRow r in gJunk.SelectedRows)
+                    todo.Add(new string[] { Convert.ToString(r.Cells[0].Value), Convert.ToString(r.Cells[1].Value), "", "" });
+            }
+            if (todo.Count == 0) { ScanJunk(); return; }
+            SetStatus("清理中…");
+            Bg(delegate
+            {
+                long freed = 0;
+                foreach (string[] t in todo)
+                {
+                    if (Stopped()) break;
+                    if (t[1].Length == 0) continue;
+                    freed += Core.CleanDir(t[1], 1, true, Stopped)[3];
+                    UI(delegate { SetStatus("清理 " + t[0] + "  已释放 " + Core.Fmt(freed)); });
+                }
+                Core.Log("垃圾清理 释放 " + Core.Fmt(freed));
+                UI(delegate { SetStatus("清理完成，释放 " + Core.Fmt(freed)); ScanJunk(); });
+            });
+        }
+
+        void ClearBins()
+        {
+            if (MessageBox.Show("清空 C 到 G 各盘的回收站？不可恢复。", Core.APP, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            SetStatus("清回收站…");
+            Bg(delegate
+            {
+                foreach (string d in Core.Drives())
+                {
+                    Core.Run("powershell -NoProfile -Command \"Clear-RecycleBin -DriveLetter " + d.Substring(0, 1) + " -Force -ErrorAction SilentlyContinue\"", 60000, true);
+                    UI(delegate { SetStatus("清了 " + d + " 回收站"); });
+                }
+                Core.Log("清空回收站");
+                UI(delegate { SetStatus("回收站已清"); });
+            });
+        }
+
+        DataGridView gDeep;
+    }
+}
