@@ -173,6 +173,7 @@ namespace QS
             gMem.Rows.Clear();
             memProcs = Core.Procs();
             int nCore = 0, nApp = 0, nBad = 0;
+            int firstBad = -1;
             foreach (Core.Proc p in memProcs)
             {
                 string path = "";
@@ -194,6 +195,7 @@ namespace QS
                         tag = sus ? "可疑" : "高占用"; icon = IC_BAD;
                         fg = RED; bg = Color.FromArgb(0x24, 0x13, 0x15);
                         nBad++;
+                        if (firstBad < 0) firstBad = gMem.Rows.Count;
                     }
                     else
                     {
@@ -338,7 +340,7 @@ namespace QS
             if (gHang.SelectedRows.Count == 0) { SetStatus("先选中一行"); return; }
             int pid = Convert.ToInt32(gHang.SelectedRows[0].Cells[0].Value);
             string nm = Convert.ToString(gHang.SelectedRows[0].Cells[1].Value);
-            if (MessageBox.Show("结束进程 " + nm + " (" + pid + ")", Core.APP, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            if (MessageBox.Show("结束进程 " + nm + " (" + pid + ")？", Core.APP, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
             bool ok = Hung.Kill(pid);
             Core.Log("结束 " + nm + " " + pid + " " + (ok ? "成功" : "失败"));
             SetStatus(ok ? "已结束 " + nm : "结束失败，可能需要管理员");
@@ -364,7 +366,11 @@ namespace QS
             body.Controls.Add(mapInfo);
             mapInfo.BringToFront();
             Btn(bar, "扫描全盘", delegate { ScanMap(null); }, true);
-            Btn(bar, "重回顶层", delegate { if (mapRoot != null) { mapCur = mapRoot; mapStack.Clear(); Redraw(); } }, false);
+            Btn(bar, "返回上级", delegate
+            {
+                if (mapStack.Count > 0) { mapCur = mapStack.Pop(); Redraw(); }
+                else SetStatus("已在顶层");
+            }, false);
             Btn(bar, "停止", delegate { stopFlag = true; SetStatus("已请求停止"); }, false);
             Btn(bar, "打开其他盘", delegate { ScanMap("other"); }, false);
         }
