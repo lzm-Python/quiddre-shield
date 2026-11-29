@@ -393,16 +393,26 @@ namespace QS
             SetStatus(ok ? "已结束 " + nm : "结束失败，可能需要管理员");
         }
 
+        int mapOffX = 0, mapOffY = 0;
+        int mapContentW = 0, mapContentH = 0;
+        int mapSX = 0, mapSY = 0, mapOX = 0, mapOY = 0;
+        bool mapDrag = false, mapMoved = false;
+
         void BuildMap()
         {
             Panel pg = NewPage("map");
-            Header(pg, "空间地图", "面积等于字节；左键点块钻进下一层，右键或按钮退回上一级");
+            Header(pg, "空间地图", "面积等于字节；按住左键拖动可看到视口外的区域，左键点块钻进下一层，右键退回上一级");
             Panel bar; Panel body = Body(pg, out bar);
             cvs = new DBPanel();
             cvs.Dock = DockStyle.Fill;
             cvs.BackColor = Color.FromArgb(0x08, 0x0c, 0x11);
             cvs.Paint += MapPaint;
             cvs.MouseClick += MapClick;
+            cvs.MouseDown += MapDown;
+            cvs.MouseMove += MapMove;
+            cvs.MouseUp += MapUp;
+            cvs.Cursor = Cursors.Hand;
+            cvs.Resize += delegate { if (mapCur != null) Redraw(); };
             body.Controls.Add(cvs);
             mapInfo = new Label();
             mapInfo.Dock = DockStyle.Bottom;
@@ -415,11 +425,57 @@ namespace QS
             Btn(bar, "扫描全盘", delegate { ScanMap(null); }, true);
             Btn(bar, "返回上级", delegate
             {
-                if (mapStack.Count > 0) { mapCur = mapStack.Pop(); Redraw(); }
+                if (mapStack.Count > 0) { mapCur = mapStack.Pop(); mapOffX = 0; mapOffY = 0; Redraw(); }
                 else SetStatus("已在顶层");
             }, false);
+            Btn(bar, "复位视图", delegate { mapOffX = 0; mapOffY = 0; ClampMap(); cvs.Invalidate(); }, false);
             Btn(bar, "停止", delegate { stopFlag = true; SetStatus("已请求停止"); }, false);
             Btn(bar, "打开其他盘", delegate { ScanMap("other"); }, false);
+        }
+
+        void MapDown(object s, MouseEventArgs e)
+        {
+            if (e.Button != MouseButtons.Left) return;
+            mapDrag = true;
+            mapMoved = false;
+            mapSX = e.X; mapSY = e.Y;
+            mapOX = mapOffX; mapOY = mapOffY;
+            cvs.Cursor = Cursors.SizeAll;
+        }
+
+        void MapMove(object s, MouseEventArgs e)
+        {
+            if (!mapDrag) return;
+            int dx = e.X - mapSX;
+            int dy = e.Y - mapSY;
+            if (Math.Abs(dx) > 3 || Math.Abs(dy) > 3) mapMoved = true;
+            mapOffX = mapOX + dx;
+            mapOffY = mapOY + dy;
+            ClampMap();
+            cvs.Invalidate();
+        }
+
+        void MapUp(object s, MouseEventArgs e)
+        {
+            mapDrag = false;
+            cvs.Cursor = Cursors.Hand;
+        }
+
+        void ClampMap()
+        {
+            int vw = cvs.ClientSize.Width, vh = cvs.ClientSize.Height;
+            if (mapContentW <= vw) mapOffX = 0;
+            else
+            {
+                if (mapOffX > 0) mapOffX = 0;
+                if (mapOffX < vw - mapContentW) mapOffX = vw - mapContentW;
+            }
+            if (mapContentH <= vh) mapOffY = 0;
+            else
+            {
+                if (mapOffY > 0) mapOffY = 0;
+                if (mapOffY < vh - mapContentH) mapOffY = vh - mapContentH;
+            }
         }
 
         void ScanMap(string unused)
@@ -441,41 +497,55 @@ namespace QS
         void Redraw()
         {
             mapBlocks.Clear();
-            if (mapCur != null && cvs.ClientSize.Width > 0)
+            int vw = cvs.ClientSize.Width, vh = cvs.ClientSize.Height;
+            mapContentW = Math.Max(vw, 300) * 2;
+            mapContentH = Math.Max(vh, 200) * 2;
+            ClampMap();
+            if (mapCur != null && vw > 0)
             {
                 List<Node> kids = Map.BlocksOf(mapCur);
-                mapBlocks = Map.Layout(kids, 0, 0, cvs.ClientSize.Width, cvs.ClientSize.Height);
+                mapBlocks = Map.Layout(kids, 0, 0, mapContentW, mapContentH);
             }
             cvs.Invalidate();
-            if (mapCur == null) mapInfo.Text = "还没扫描";
-            else mapInfo.Text = mapCur.Name + "   " + Core.Fmt((long)mapCur.Size) + "   块 " + mapBlocks.Count + (mapCur.IsFile ? "   文件" : "");
+            if (mapCur == null) mapInfo.Text = "还没扫描   按住左键可拖动";
+            else
+                mapInfo.Text = mapCur.Name + "   " + Core.Fmt((long)mapCur.Size) + "   块 " + mapBlocks.Count
+                    + (mapCur.IsFile ? "   文件" : "")
+                    + "   画布 " + mapContentW + "×" + mapContentH + "   按住左键拖动平移";
         }
 
         void MapPaint(object s, PaintEventArgs e)
         {
             Graphics g = e.Graphics;
-            foreach (Block b in mapBlocks)
+            g.TranslateTransform(mapOffX, mapOffY);
+            using (Font f = new Font("Microsoft YaHei UI", 8))
+            using (SolidBrush t = new SolidBrush(Color.FromArgb(0xd8, 0xdd, 0xe4)))
             {
-                Color c = Map.ColorOf(b.Node);
-                using (SolidBrush br = new SolidBrush(c)) g.FillRectangle(br, b.X, b.Y, b.W - 1, b.H - 1);
-                if (b.W > 70 && b.H > 26)
+                foreach (Block b in mapBlocks)
                 {
-                    using (SolidBrush t = new SolidBrush(Color.FromArgb(0xd8, 0xdd, 0xe4)))
-                        g.DrawString(Core.Fmt(b.Node.Size) + "  " + b.Node.Name, new Font("Microsoft YaHei UI", 8), t, b.X + 4, b.Y + 3);
+                    Color c = Map.ColorOf(b.Node);
+                    using (SolidBrush br = new SolidBrush(c)) g.FillRectangle(br, b.X, b.Y, b.W - 1, b.H - 1);
+                    if (b.W > 70 && b.H > 26)
+                        g.DrawString(Core.Fmt(b.Node.Size) + "  " + b.Node.Name, f, t, b.X + 4, b.Y + 3);
                 }
             }
         }
 
         void MapClick(object s, MouseEventArgs e)
         {
+            bool dragged = mapMoved;
+            mapMoved = false;
+            if (dragged) return;
             if (e.Button == MouseButtons.Right)
             {
                 if (mapStack.Count > 0) { mapCur = mapStack.Pop(); Redraw(); }
                 return;
             }
+            int mx = e.X - mapOffX;
+            int my = e.Y - mapOffY;
             foreach (Block b in mapBlocks)
             {
-                if (e.X >= b.X && e.X <= b.X + b.W && e.Y >= b.Y && e.Y <= b.Y + b.H)
+                if (mx >= b.X && mx <= b.X + b.W && my >= b.Y && my <= b.Y + b.H)
                 {
                     if (b.Node.IsFile)
                     {
@@ -485,6 +555,7 @@ namespace QS
                     {
                         mapStack.Push(mapCur);
                         mapCur = b.Node;
+                        mapOffX = 0; mapOffY = 0;
                         Redraw();
                     }
                     return;
