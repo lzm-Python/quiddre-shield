@@ -93,3 +93,9 @@ python QuiddreShield.py --selftest
 ```
 
 打印配置路径、自启项数、盘符、进程数、临时文件可清量、基线 walk 计数、风险打分样例、哈希后端、Python 版本、PATH 体检、未响应窗口数、地图块覆盖、深度项命中。瘦身版会打印 `hash 11f6ad8e 后端 builtin`，说明没加载 libcrypto。
+
+## 许可
+
+本项目采用 MIT 许可，全文见 [LICENSE](LICENSE)。可自由使用、修改、商用与闭源分发，只需保留版权与许可声明；作者不对使用后果承担责任。
+
+打包进发行版的第三方组件不适用 MIT：Python 运行时遵循 PSF 许可，Tcl/Tk 遵循 BSD 类许可，PyInstaller 为 GPL 加分发例外条款。
