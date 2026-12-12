@@ -121,6 +121,10 @@ class App:
         self.lbl_mon.pack(fill="x")
         tk.Label(foot, text=f"{VER}  ·  只在本机运行", bg=SIDE, fg="#4d5866",
                  font=(FONT, 8), anchor="w").pack(fill="x", pady=(2, 0))
+        tk.Label(foot, text="© 2026 Quiddre (LZM). All Rights Reserved.", bg=SIDE, fg="#3f4956",
+                 font=(FONT, 7), anchor="w", wraplength=190, justify="left").pack(fill="x", pady=(8, 0))
+        tk.Label(foot, text="本软件为 Quiddre 生态系统的一部分，遵循开源协议，30年不闭源。", bg=SIDE, fg="#3f4956",
+                 font=(FONT, 7), anchor="w", wraplength=190, justify="left").pack(fill="x")
 
     def _layout(self):
         self._sidebar()
