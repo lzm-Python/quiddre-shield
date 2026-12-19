@@ -38,10 +38,10 @@ namespace QS
             Header(pg, "自启守卫", "盯 8 条 Run/RunOnce 注册表路径与两个启动文件夹，新写入的当场弹窗；拒绝即删除");
             Panel bar; Panel body = Body(pg, out bar);
             gGuard = Grid(body);
-            Col(gGuard, "src", "来源", 130, false);
-            Col(gGuard, "name", "名称", 190, false);
-            Col(gGuard, "cmd", "内容", 380, true);
-            Col(gGuard, "tgt", "落地目标", 300, true);
+            Col(gGuard, "src", "来源", 118, false);
+            Col(gGuard, "name", "名称", 168, false);
+            Col(gGuard, "cmd", "内容", 420, true);
+            Col(gGuard, "tgt", "落地目标", 320, true);
             Btn(bar, "刷新", delegate { FillGuard(); }, false);
             Btn(bar, "监控开/关", delegate { Core.Monitor = !Core.Monitor; Core.SaveCfg(); SetStatus(Core.Monitor ? "监控已开" : "监控已关"); }, false);
             Btn(bar, "删除选中", delegate { DelGuardRow(); }, false);
@@ -81,12 +81,10 @@ namespace QS
 
         DataGridView gMem;
         List<Core.Proc> memSel = new List<Core.Proc>();
-        Label bKill;
+        Pill bKill;
         static bool memRepoll = false;
 
-        static readonly Bitmap IC_CORE = MkDot(Color.FromArgb(0x8b, 0x94, 0x9e));
-        static readonly Bitmap IC_APP = MkDot(Color.FromArgb(0xe6, 0xed, 0xf3));
-        static readonly Bitmap IC_BAD = MkTri(Color.FromArgb(0xf8, 0x51, 0x49));
+
 
         static Bitmap MkDot(Color c)
         {
@@ -146,7 +144,7 @@ namespace QS
             DataGridViewImageColumn ic = new DataGridViewImageColumn();
             ic.Name = "ic";
             ic.HeaderText = "";
-            ic.Width = 26;
+            ic.Width = 22;
             ic.ImageLayout = DataGridViewImageCellLayout.Zoom;
             ic.SortMode = DataGridViewColumnSortMode.NotSortable;
             gMem.Columns.Add(ic);
@@ -163,8 +161,7 @@ namespace QS
             Btn(bar, "压内存", delegate { TrimMem(); }, true);
             bKill = Btn(bar, "强杀", delegate { KillProc(); }, false);
             bKill.Enabled = false;
-            bKill.BackColor = Color.FromArgb(0x2b, 0x31, 0x38);
-            bKill.ForeColor = Color.FromArgb(0x5c, 0x66, 0x72);
+            bKill.Kind = 2;
             Btn(bar, "停止", delegate { stopFlag = true; SetStatus("已请求停止"); }, false);
             Btn(bar, "只清后台", delegate { TrimBack(); }, false);
             gMem.SelectionChanged += delegate { SyncKill(); };
@@ -214,7 +211,7 @@ namespace QS
                 if (p.Crit || IsCoreName(p.Name))
                 {
                     tag = "核心"; icon = IC_CORE;
-                    fg = Color.FromArgb(0x8b, 0x94, 0x9e); bg = BG;
+                    fg = DIM; bg = GRID;
                     nCore++;
                 }
                 else
@@ -224,13 +221,13 @@ namespace QS
                     if (sus || p.Mb >= 300)
                     {
                         tag = sus ? "可疑" : "高占用"; icon = IC_BAD;
-                        fg = RED; bg = Color.FromArgb(0x24, 0x13, 0x15);
+                        fg = RED; bg = DANGERBG;
                         nBad++;
                     }
                     else
                     {
                         tag = "普通"; icon = IC_APP;
-                        fg = TXT; bg = BG;
+                        fg = TXT; bg = GRID;
                         nApp++;
                     }
                 }
@@ -247,7 +244,7 @@ namespace QS
                 r.DefaultCellStyle.ForeColor = fg;
                 r.DefaultCellStyle.BackColor = bg;
                 r.DefaultCellStyle.SelectionForeColor = fg;
-                r.DefaultCellStyle.SelectionBackColor = Color.FromArgb(0x1f, 0x2a, 0x36);
+                r.DefaultCellStyle.SelectionBackColor = SELROW;
                 r.Tag = p;
             }
             if (keepPid > 0)
@@ -280,8 +277,7 @@ namespace QS
             }
             bool on = any && !core;
             bKill.Enabled = on;
-            bKill.BackColor = on ? Color.FromArgb(0x21, 0x26, 0x2d) : Color.FromArgb(0x2b, 0x31, 0x38);
-            bKill.ForeColor = on ? TXT : Color.FromArgb(0x5c, 0x66, 0x72);
+            bKill.Invalidate();
         }
 
         void KillProc()
@@ -405,19 +401,26 @@ namespace QS
             Panel bar; Panel body = Body(pg, out bar);
             cvs = new DBPanel();
             cvs.Dock = DockStyle.Fill;
-            cvs.BackColor = Color.FromArgb(0x08, 0x0c, 0x11);
+            cvs.BackColor = GRID;
             cvs.Paint += MapPaint;
             cvs.MouseClick += MapClick;
             cvs.MouseDown += MapDown;
             cvs.MouseMove += MapMove;
             cvs.MouseUp += MapUp;
             cvs.Cursor = Cursors.Hand;
-            cvs.Resize += delegate { if (mapCur != null) Redraw(); };
+            cvs.Resize += delegate { if (mapCur != null) Redraw(); RoundGrid(cvs, 12); };
+            cvs.Paint += delegate(object s, PaintEventArgs e)
+            {
+                using (Pen pen = new Pen(Theme.P.Stroke2))
+                    using (GraphicsPath gp = Draw.Round(new Rectangle(0, 0, cvs.Width - 1, cvs.Height - 1), 12))
+                        e.Graphics.DrawPath(pen, gp);
+            };
             body.Controls.Add(cvs);
+            RoundGrid(cvs, 12);
             mapInfo = new Label();
             mapInfo.Dock = DockStyle.Bottom;
             mapInfo.Height = 24;
-            mapInfo.BackColor = BG;
+            mapInfo.BackColor = Color.Transparent;
             mapInfo.ForeColor = DIM;
             mapInfo.TextAlign = ContentAlignment.MiddleLeft;
             body.Controls.Add(mapInfo);
@@ -517,9 +520,25 @@ namespace QS
         void MapPaint(object s, PaintEventArgs e)
         {
             Graphics g = e.Graphics;
+            if (mapCur == null)
+            {
+                g.SmoothingMode = SmoothingMode.AntiAlias;
+                using (Font f1 = new Font("Microsoft YaHei UI", 12))
+                using (Font f2 = new Font("Microsoft YaHei UI", 9))
+                using (SolidBrush b1 = new SolidBrush(Theme.P.Dim))
+                using (SolidBrush b2 = new SolidBrush(Theme.P.Weak))
+                {
+                    string a = "尚未扫描";
+                    string b = "点左上「扫描全盘」，按字节看整盘占用；之后左键点块钻进下一层，右键退回上一级";
+                    SizeF sa = g.MeasureString(a, f1);
+                    SizeF sb = g.MeasureString(b, f2);
+                    g.DrawString(a, f1, b1, (cvs.Width - sa.Width) / 2, cvs.Height / 2 - 30);
+                    g.DrawString(b, f2, b2, (cvs.Width - sb.Width) / 2, cvs.Height / 2 + 2);
+                }
+            }
             g.TranslateTransform(mapOffX, mapOffY);
             using (Font f = new Font("Microsoft YaHei UI", 8))
-            using (SolidBrush t = new SolidBrush(Color.FromArgb(0xd8, 0xdd, 0xe4)))
+            using (SolidBrush t = new SolidBrush(TXT))
             {
                 foreach (Block b in mapBlocks)
                 {
@@ -658,3 +677,4 @@ namespace QS
         DataGridView gDeep;
     }
 }
+

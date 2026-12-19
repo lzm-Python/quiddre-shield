@@ -97,7 +97,7 @@ namespace QS
         void BuildBig()
         {
             Panel pg = NewPage("big");
-            Header(pg, "大文件", "C 到 G 全盘找 >=200 MB 的文件，按大小排序");
+            Header(pg, "大文件", "C 到 G 全盘找 ≥200 MB 的文件，按大小排序");
             Panel bar; Panel body = Body(pg, out bar);
             gBig = Grid(body);
             Col(gBig, "sz", "大小", 110, false);
@@ -113,7 +113,7 @@ namespace QS
                         bigList = ls;
                         gBig.Rows.Clear();
                         foreach (Tools.Big b in ls) gBig.Rows.Add(new string[] { Core.Fmt(b.Size), b.Path });
-                        SetStatus(">=200MB 的文件 " + ls.Count + " 个");
+                        SetStatus("≥200MB 的文件 " + ls.Count + " 个");
                     });
                 });
             }, false);
@@ -472,3 +472,6 @@ namespace QS
         }
     }
 }
+
+
+
