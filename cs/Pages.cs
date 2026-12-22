@@ -491,7 +491,9 @@ namespace QS
                 Node root = Map.ScanRoots(roots, delegate (long n) { UI(delegate { SetStatus("已扫 " + n + " 个文件"); }); }, Stopped, out files);
                 UI(delegate
                 {
-                    mapRoot = root; mapCur = root; mapStack.Clear(); Redraw();
+                    mapRoot = root; mapCur = root; mapStack.Clear();
+                    if (root.Kids.Count == 1) { mapStack.Push(root); mapCur = root.Kids[0]; }
+                    Redraw();
                     Core.Log("空间地图 " + files + " 个文件 " + Core.Fmt((long)root.Size));
                 });
             });

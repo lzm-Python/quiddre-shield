@@ -30,6 +30,16 @@ namespace QS
                     f.Show();
                     if (args.Length > 2) { f.GoPage(args[2]); }
                     for (int i = 0; i < 80; i++) { Application.DoEvents(); Thread.Sleep(50); }
+                    if (args.Length > 2 && args[2] == "map")
+                    {
+                        string root = Environment.GetEnvironmentVariable("QSMAPROOT");
+                        if (string.IsNullOrEmpty(root))
+                        {
+                            string[] ds = Core.Drives().ToArray();
+                            if (ds.Length > 0) root = ds[0];
+                        }
+                        if (!string.IsNullOrEmpty(root)) f.ScanRootForShot(root);
+                    }
                     Bitmap bmp = new Bitmap(f.Width, f.Height);
                     using (Graphics g = Graphics.FromImage(bmp))
                     {
@@ -654,6 +664,18 @@ namespace QS
         }
 
         void SetStatus(string s) { try { if (status != null) { status.Msg = s; status.Invalidate(); } } catch { } }
+
+        // 截图辅助：同步扫一个根并铺块，只给 --shot 用
+        public bool ScanRootForShot(string root)
+        {
+            long files;
+            Node r = Map.ScanRoots(new List<string> { root }, null, delegate { return false; }, out files);
+            mapRoot = r; mapCur = r; mapStack.Clear();
+            if (r.Kids.Count == 1) { mapStack.Push(r); mapCur = r.Kids[0]; }
+            Redraw();
+            Application.DoEvents();
+            return mapBlocks.Count > 0;
+        }
 
         void UI(Action a)
         {

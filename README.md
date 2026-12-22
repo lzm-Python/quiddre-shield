@@ -2,17 +2,24 @@
 
 Windows 本地安全壳。只观察、只弹窗、只做可撤销的动作：不驻留驱动、不装服务、不云查杀、不联网。
 
-当前版本 1.6，C# / .NET Framework 4.8 / WinForms，单目录零依赖，成品一个 exe 约 230 KB。系统自带 `csc.exe` 就能编译，不需要 Visual Studio、不需要 NuGet、不需要运行时装。
+当前版本 1.6.1，C# / .NET Framework 4.8 / WinForms，单目录零依赖，成品一个 exe 约 232 KB。系统自带 `csc.exe` 就能编译，不需要 Visual Studio、不需要 NuGet、不需要运行时装。
 
 ## 下载
 
-到 Release 页取 `Quiddre-Shield-1.6.exe`，双击即用。仓库里另有 `取回成品.ps1`，匿名调 GitHub API 把最新一版拉回本地并打印 SHA256。
+到 Release 页取 `Quiddre-Shield-1.6.1.exe`，双击即用。仓库里另有 `取回成品.ps1`，匿名调 GitHub API 把最新一版拉回本地并打印 SHA256。
 
 ## 1.6 改了什么
 
 界面整体换成「深空玻璃」：无边框窗体、自绘标题条、浮动圆角卡片、背景径向光晕、自绘细滚动条，深浅两套主题在标题条右侧一键切换。表格仍是 `DataGridView`，但去掉了系统滚动条，列宽全部按权重铺满，数字列右对齐。
 
 功能面与 1.5.5 一致，另外空间地图的空画布加了引导文案，表格容器补了描边与圆角。
+
+## 1.6.1 改了什么
+
+- 空间地图分块改成深浅两套色板。深色仍是原来的紫 / 青 / 玫 / 琥珀 / 绿；浅色换成同色系的浅版（淡紫 #baa4e2、淡青 #8ecfd9、淡玫 #eba6b0、淡琥珀 #e9c68b、淡绿 #abca9b），目录块 #b6cde0，未知类型 #c9dae7。在浅底上块与卡片能分得开，深色字读得清。
+- 地图扫描换成 `DirectoryInfo` 的 `EnumerateDirectories` / `EnumerateFiles`，`FileInfo` 直接带长度，省掉原来每个文件一次 `new FileInfo().Length`。同一个目录对象复用一次，不再建两次。
+- 只有一个盘根时不再卡在「全部」那一层，扫描完自动进到盘里；「返回上级」仍能回到全部。
+- `--shot` 拿到 `map` 页会先同步扫第一个盘再截图，也可用环境变量 `QSMAPROOT` 指定要扫的根，方便出图核对配色。
 
 ## 十二个页签
 
@@ -86,6 +93,6 @@ csc /nologo /target:winexe /optimize+ /platform:anycpu ^
 - 不用 UPX 之类压缩壳，压缩壳只会拉高杀软误报。
 - 危险动作一律先备份或留证据，能还原。
 
-版本线：1.1 起是 Python + tkinter，打包后 7.9 MB；1.5 起改 C#，成品 200 KB 级；1.5.5 上线可拖动的空间地图；1.6 换新界面。
+版本线：1.1 起是 Python + tkinter，打包后 7.9 MB；1.5 起改 C#，成品 200 KB 级；1.5.5 上线可拖动的空间地图；1.6 换新界面；1.6.1 补浅色地图专用配色与扫描实现。
 
 许可证 MIT，见 `LICENSE`。

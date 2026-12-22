@@ -39,39 +39,32 @@ namespace QS
             long total = 0;
             try
             {
-                foreach (string d in Directory.GetDirectories(path))
+                DirectoryInfo di = new DirectoryInfo(path);
+                foreach (DirectoryInfo d in di.EnumerateDirectories())
                 {
                     if (stop != null && stop()) break;
-                    if (Core.Skipped(d)) continue;
-                    try
-                    {
-                        if ((File.GetAttributes(d) & FileAttributes.ReparsePoint) != 0) continue;
-                    }
-                    catch { continue; }
-                    Node kid = ScanDir(d, st, prog, stop);
+                    if (Core.Skipped(d.FullName)) continue;
+                    if ((d.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                    Node kid = ScanDir(d.FullName, st, prog, stop);
                     total += kid.Size;
                     if (kid.Size >= st.MinBytes) nd.Kids.Add(kid);
                 }
-            }
-            catch { }
-            try
-            {
-                foreach (string f in Directory.GetFiles(path))
+                foreach (FileInfo f in di.EnumerateFiles())
                 {
                     if (stop != null && stop()) break;
                     long sz = 0;
-                    try { sz = new FileInfo(f).Length; } catch { continue; }
+                    try { sz = f.Length; } catch { continue; }
                     total += sz;
                     st.Files++;
                     if (prog != null && st.Files % 3000 == 0) prog(st.Files);
                     if (sz >= st.MinBytes)
                     {
                         Node fn = new Node();
-                        fn.Name = Path.GetFileName(f);
-                        fn.Path = f;
+                        fn.Name = f.Name;
+                        fn.Path = f.FullName;
                         fn.Size = sz;
                         fn.IsFile = true;
-                        fn.Ext = Path.GetExtension(f).ToLower();
+                        fn.Ext = f.Extension.ToLower();
                         nd.Kids.Add(fn);
                     }
                 }
@@ -209,7 +202,7 @@ namespace QS
             new string[] { "doc", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".pdf", ".txt", ".md" }
         };
 
-        static readonly Dictionary<string, Color> PALC = new Dictionary<string, Color>
+        static readonly Dictionary<string, Color> PALD = new Dictionary<string, Color>
         {
             { "video", Color.FromArgb(0x6b, 0x4c, 0x9a) },
             { "img", Color.FromArgb(0x1f, 0x6f, 0x78) },
@@ -218,15 +211,26 @@ namespace QS
             { "doc", Color.FromArgb(0x3f, 0x5a, 0x34) }
         };
 
+        static readonly Dictionary<string, Color> PALL = new Dictionary<string, Color>
+        {
+            { "video", Color.FromArgb(0xba, 0xa4, 0xe2) },
+            { "img", Color.FromArgb(0x8e, 0xcf, 0xd9) },
+            { "prog", Color.FromArgb(0xeb, 0xa6, 0xb0) },
+            { "zip", Color.FromArgb(0xe9, 0xc6, 0x8b) },
+            { "doc", Color.FromArgb(0xab, 0xca, 0x9b) }
+        };
+
         public static Color ColorOf(Node n)
         {
-            if (!n.IsFile) return Color.FromArgb(0x2c, 0x4a, 0x60);
+            bool dark = Theme.IsDark;
+            if (!n.IsFile) return dark ? Color.FromArgb(0x2c, 0x4a, 0x60) : Color.FromArgb(0xb6, 0xcd, 0xe0);
+            Dictionary<string, Color> pm = dark ? PALD : PALL;
             foreach (string[] p in PAL)
             {
                 for (int i = 1; i < p.Length; i++)
-                    if (p[i] == n.Ext) return PALC[p[0]];
+                    if (p[i] == n.Ext) return pm[p[0]];
             }
-            return Color.FromArgb(0x3a, 0x4a, 0x5a);
+            return dark ? Color.FromArgb(0x3a, 0x4a, 0x5a) : Color.FromArgb(0xc9, 0xda, 0xe7);
         }
     }
 }
