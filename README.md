@@ -2,11 +2,19 @@
 
 Windows 本地安全壳。只观察、只弹窗、只做可撤销的动作：不驻留驱动、不装服务、不云查杀、不联网。
 
-当前版本 1.6.1，C# / .NET Framework 4.8 / WinForms，单目录零依赖，成品一个 exe 约 232 KB。系统自带 `csc.exe` 就能编译，不需要 Visual Studio、不需要 NuGet、不需要运行时装。
+当前版本 1.7，C# / .NET Framework 4.8 / WinForms，单目录零依赖，成品一个 exe 约 250 KB。系统自带 `csc.exe` 就能编译，不需要 Visual Studio、不需要 NuGet、不需要运行时装。
 
 ## 下载
 
-到 Release 页取 `Quiddre-Shield-1.6.1.exe`，双击即用。仓库里另有 `取回成品.ps1`，匿名调 GitHub API 把最新一版拉回本地并打印 SHA256。
+到 Release 页取 `Quiddre-Shield-1.7.exe`，双击即用。仓库里另有 `取回成品.ps1`，匿名调 GitHub API 把最新一版拉回本地并打印 SHA256。
+
+## 1.7 改了什么
+
+- 空间地图加缓存：按盘存到 `%LOCALAPPDATA%\QuiddreShield\map\<盘符>.cache`，文本行记录每个目录的 `LastWriteTimeUtc` 与聚合大小。再扫时目录时间戳没变就整棵复用，实测 `C:\Users` 首次 34 秒、二次 2 秒（含启动）。24 小时过期，过期或点「全量重扫」就清缓存重来。
+- 空间地图边扫边画：每扫完一个盘就把当前树推给画布重绘一次，大盘不用干等。
+- 画布改成视口的 1.5 倍，按住左键拖动看视口外。一层里只有一个大块（或最大块占九成以上）时自动钻进去，最多两层，免得一屏同色像没扫到东西。块标签只显示末段目录名。
+- 新页「占用排查」：调 Restart Manager（`rstrtmgr.dll`）查一个文件到底被哪些进程占着，显示 PID / 进程 / 类型 / 所属服务 / 应用名。路径可以粘贴，也可以直接把文件拖进窗口。
+- 新页「服务与驱动」：枚举注册表 `HKLM\SYSTEM\CurrentControlSet\Services` 全部 688 项，解析 `ImagePath`（展开环境变量、还原 `\SystemRoot\`、去 `\??\` 与引号），区分驱动 / 服务与引导 / 自动 / 手动 / 禁用，判文件是否存在、PE 是否签名。路径为空、文件缺失、可疑目录落地、非系统目录未签名还设了自启，这几种标红。支持停止、禁用、打开所在目录。显示名是 `@xxx.dll,-123` 这类间接字符串的用 `SHLoadIndirectString` 解析，解析不出来就退回服务名。
 
 ## 1.6 改了什么
 
@@ -21,7 +29,7 @@ Windows 本地安全壳。只观察、只弹窗、只做可撤销的动作：不
 - 只有一个盘根时不再卡在「全部」那一层，扫描完自动进到盘里；「返回上级」仍能回到全部。
 - `--shot` 拿到 `map` 页会先同步扫第一个盘再截图，也可用环境变量 `QSMAPROOT` 指定要扫的根，方便出图核对配色。
 
-## 十二个页签
+## 十四个页签
 
 - 自启守卫：盯 8 条 Run/RunOnce 注册表路径与两个启动文件夹，新写入自启的当场弹窗，拒绝即删；列表可撤销，删前先备份值。
 - 内存：按专用工作集排序列进程，跳过关键进程，调 `EmptyWorkingSet` 把后台工作集压出去；核心进程灰字禁杀、普通白字可杀、高占用红字警告。
@@ -34,6 +42,14 @@ Windows 本地安全壳。只观察、只弹窗、只做可撤销的动作：不
 - 搬家：把 Documents 下的微信 / QQ 记录搬到别的盘，复制 → 逐文件校验 → 原目录改名留证 → 原地建 junction，可一键还原。客户端开着就拒绝执行。
 - 文件扫描：建基线 → 对比新增 / 变更 / 消失，按 PE 签名、落地目录、双扩展名、自启命中打分。
 - 极客环境：找本机所有 Python（目录 + 注册表 PythonCore 两路）判 32/64 位；PATH 体检空项 / 重复 / 失效 / 带引号，修复前备份两份 PATH。
+- 占用排查：拖一个文件进来，问系统「这文件被谁占着」——解不开、删不掉、装不上的时候用。
+- 服务与驱动：注册表 Services 全量，看启动方式、签名、落地路径，可疑的标红，能停就停、能禁就禁。
+
+## 服务判红的口径
+
+路径为空且是自动或引导启动，标「未签名自启」；文件在盘上找不到且是自动或引导启动，标「文件缺失」；路径落在 temp / downloads / users\public / 回收站 / appdata / programdata\temp / 桌面 / 文档 这些地方，标「可疑路径」；不在 `%windir%` 下、PE 查不到签名、还设了自动或引导启动，标「未签名自启」。
+
+`%windir%` 下的系统组件不逐个查签名，签名列写 `catalog`，走系统目录自带的统一校验，不当作未签名。
 - 日志：程序自己的操作日志。
 
 ## 空间地图怎么算
@@ -55,8 +71,10 @@ cd cs
 csc /nologo /target:winexe /optimize+ /platform:anycpu ^
  /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Security.dll ^
  /win32icon:..\assets\icon.ico /out:"Quiddre Shield.exe" ^
- Theme.cs Core.cs Deep.cs Env.cs Hung.cs Map.cs MemInfo.cs Pages.cs Pages2.cs Main.cs SelfTest.cs Tools.cs
+ Theme.cs Core.cs Deep.cs Env.cs Hung.cs Map.cs MemInfo.cs Pages.cs Pages2.cs Main.cs SelfTest.cs Tools.cs Rm.cs Svc.cs
 ```
+
+仓库根目录的 `build-cs.bat` 是同一串命令，图标路径必须写绝对路径或按脚本里的 `%~dp0` 解析，相对路径会按 csc 的工作目录解析导致失败。
 
 仓库根目录的 `build-cs.bat` 是同一串命令，图标路径必须写绝对路径或按脚本里的 `%~dp0` 解析，相对路径会按 csc 的工作目录解析导致失败。
 
@@ -69,7 +87,7 @@ csc /nologo /target:winexe /optimize+ /platform:anycpu ^
 
 `--selftest` 跑完把结果写到 `%LOCALAPPDATA%\QuiddreShield\selftest.txt`：配置路径、自启项数、盘符、进程数、可清临时量、基线 walk、风险打分样例、哈希后端、Python 版本、PATH 体检、未响应窗口数、地图块覆盖、深度项命中。
 
-`--shot` 抓一张界面图，第二个参数是页 key（guard / mem / hang / map / junk / deep / big / dup / move / scan / env / log），第三个参数写 `light` 切浅色。抓图走 `PrintWindow`，失败回落 `CopyFromScreen`。
+`--shot` 抓一张界面图，第二个参数是页 key（guard / mem / hang / map / junk / deep / big / dup / move / scan / occ / svc / env / log），第三个参数写 `light` 切浅色。抓图走 `PrintWindow`，失败回落 `CopyFromScreen`。
 
 ## 目录
 
@@ -80,7 +98,9 @@ csc /nologo /target:winexe /optimize+ /platform:anycpu ^
 - `cs/Tools.cs`：大文件、哈希、查重、微信 / QQ 搬家。
 - `cs/Env.cs`：Python 检测、PATH 体检与修复。
 - `cs/Hung.cs`：未响应窗口检测与结束进程。
-- `cs/Map.cs`：目录树扫描、treemap 布局、配色。
+- `cs/Map.cs`：目录树扫描、缓存、treemap 布局、配色。
+- `cs/Rm.cs`：Restart Manager 查询文件占用。
+- `cs/Svc.cs`：注册表 Services 枚举、签名判定、停止与禁用。
 - `cs/MemInfo.cs`：内存五列（硬错误/秒、提交、工作集、可共享、专用）。
 - `cs/Pages.cs` / `cs/Pages2.cs`：各页控件与后台任务调度。
 - `cs/SelfTest.cs`：`--selftest` 的自检项。
@@ -93,6 +113,6 @@ csc /nologo /target:winexe /optimize+ /platform:anycpu ^
 - 不用 UPX 之类压缩壳，压缩壳只会拉高杀软误报。
 - 危险动作一律先备份或留证据，能还原。
 
-版本线：1.1 起是 Python + tkinter，打包后 7.9 MB；1.5 起改 C#，成品 200 KB 级；1.5.5 上线可拖动的空间地图；1.6 换新界面；1.6.1 补浅色地图专用配色与扫描实现。
+版本线：1.1 起是 Python + tkinter，打包后 7.9 MB；1.5 起改 C#，成品 200 KB 级；1.5.5 上线可拖动的空间地图；1.6 换新界面；1.6.1 补浅色地图专用配色与扫描实现；1.7 加地图缓存与边扫边画，新增占用排查、服务与驱动两页。
 
 许可证 MIT，见 `LICENSE`。

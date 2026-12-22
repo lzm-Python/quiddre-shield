@@ -1,6 +1,6 @@
 @echo off
-rem Quiddre Shield 1.6 - C# .NET Framework 4.8 编译脚本
-rem 只需系统自带的 csc.exe，零第三方依赖，产物约 231KB
+rem Quiddre Shield 1.7 - C# .NET Framework 4.8 编译脚本
+rem 只需系统自带的 csc.exe，零第三方依赖，产物约 250KB
 set CSC=C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe
 if not exist "%CSC%" set CSC=C:\Windows\Microsoft.NET\Framework\v4.0.30319\csc.exe
 cd /d "%~dp0"
@@ -11,6 +11,6 @@ if not exist "%ICO%" set ICO=%~dp0..\assets\icon.ico
  /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Security.dll ^
  /win32icon:"%ICO%" ^
  "/out:Quiddre Shield.exe" ^
- Theme.cs Core.cs Deep.cs Env.cs Hung.cs Map.cs MemInfo.cs Pages.cs Pages2.cs Main.cs SelfTest.cs Tools.cs
+ Theme.cs Core.cs Deep.cs Env.cs Hung.cs Map.cs MemInfo.cs Pages.cs Pages2.cs Main.cs SelfTest.cs Tools.cs Rm.cs Svc.cs
 echo done: Quiddre Shield.exe
 pause

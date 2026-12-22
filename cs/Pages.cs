@@ -27,6 +27,8 @@ namespace QS
             BuildDup();
             BuildMove();
             BuildScan();
+            BuildOcc();
+            BuildSvc();
             BuildEnv();
             BuildLog();
         }
@@ -426,6 +428,7 @@ namespace QS
             body.Controls.Add(mapInfo);
             mapInfo.BringToFront();
             Btn(bar, "扫描全盘", delegate { ScanMap(null); }, true);
+            Btn(bar, "全量重扫", delegate { ScanMap("full"); }, false);
             Btn(bar, "返回上级", delegate
             {
                 if (mapStack.Count > 0) { mapCur = mapStack.Pop(); mapOffX = 0; mapOffY = 0; Redraw(); }
@@ -433,7 +436,6 @@ namespace QS
             }, false);
             Btn(bar, "复位视图", delegate { mapOffX = 0; mapOffY = 0; ClampMap(); cvs.Invalidate(); }, false);
             Btn(bar, "停止", delegate { stopFlag = true; SetStatus("已请求停止"); }, false);
-            Btn(bar, "打开其他盘", delegate { ScanMap("other"); }, false);
         }
 
         void MapDown(object s, MouseEventArgs e)
@@ -481,20 +483,68 @@ namespace QS
             }
         }
 
-        void ScanMap(string unused)
+        // 一层里只有一个大块时自动钻进去，最多两层，免得画出来一整屏同色
+        static Node AutoIn(Node root, List<Node> stack)
+        {
+            Node cur = root;
+            for (int i = 0; i < 2; i++)
+            {
+                if (cur == null || cur.Kids.Count == 0) break;
+                Node big = cur.Kids[0];
+                long total = 0;
+                foreach (Node k in cur.Kids) { total += k.Size; if (k.Size > big.Size) big = k; }
+                double share = total > 0 ? (double)big.Size / total : 0;
+                if (cur.Kids.Count > 1 && share < 0.9) break;
+                stack.Add(cur);
+                cur = big;
+            }
+            return cur;
+        }
+
+        void ScanMap(string mode)
         {
             List<string> roots = Core.Drives();
-            SetStatus("扫描盘 " + string.Join(" ", roots.ToArray()) + "…");
+            bool full = mode == "full";
+            if (full) foreach (string r in roots) MapCache.Drop(r);
+            SetStatus((full ? "全量重扫 " : "扫描盘 ") + string.Join(" ", roots.ToArray()) + "…");
             Bg(delegate
             {
                 long files;
-                Node root = Map.ScanRoots(roots, delegate (long n) { UI(delegate { SetStatus("已扫 " + n + " 个文件"); }); }, Stopped, out files);
+                Node root = Map.ScanRoots(roots,
+                    delegate (long n)
+                    {
+                        UI(delegate
+                        {
+                            SetStatus(full ? ("已扫 " + n + " 个文件")
+                                : ("已扫 " + n + " 个文件   有缓存时直接复用未变的目录"));
+                        });
+                    },
+                    Stopped, out files,
+                    delegate (Node part)
+                    {
+                        UI(delegate
+                        {
+                            bool first = mapRoot == null;
+                            mapRoot = part;
+                            if (first)
+                            {
+                                List<Node> sk = new List<Node>();
+                                mapCur = AutoIn(part, sk);
+                                mapStack.Clear();
+                                foreach (Node q in sk) mapStack.Push(q);
+                            }
+                            Redraw();
+                        });
+                    });
                 UI(delegate
                 {
-                    mapRoot = root; mapCur = root; mapStack.Clear();
-                    if (root.Kids.Count == 1) { mapStack.Push(root); mapCur = root.Kids[0]; }
+                    mapRoot = root;
+                    List<Node> sk2 = new List<Node>();
+                    mapCur = AutoIn(root, sk2);
+                    mapStack.Clear();
+                    foreach (Node q in sk2) mapStack.Push(q);
                     Redraw();
-                    Core.Log("空间地图 " + files + " 个文件 " + Core.Fmt((long)root.Size));
+                    Core.Log("空间地图 " + files + " 个文件 " + Core.Fmt((long)root.Size) + (full ? " 全量重扫" : ""));
                 });
             });
         }
@@ -503,8 +553,8 @@ namespace QS
         {
             mapBlocks.Clear();
             int vw = cvs.ClientSize.Width, vh = cvs.ClientSize.Height;
-            mapContentW = Math.Max(vw, 300) * 2;
-            mapContentH = Math.Max(vh, 200) * 2;
+            mapContentW = Math.Max(vw, 300) * 3 / 2;
+            mapContentH = Math.Max(vh, 200) * 3 / 2;
             ClampMap();
             if (mapCur != null && vw > 0)
             {
@@ -545,9 +595,11 @@ namespace QS
                 foreach (Block b in mapBlocks)
                 {
                     Color c = Map.ColorOf(b.Node);
-                    using (SolidBrush br = new SolidBrush(c)) g.FillRectangle(br, b.X, b.Y, b.W - 1, b.H - 1);
+                    using (SolidBrush br = new SolidBrush(c)) g.FillRectangle(br, b.X, b.Y, b.W - 2, b.H - 2);
+                    string nm = b.Node.Name;
+                    if (!b.Node.IsFile) { int sl = nm.LastIndexOf('\\'); if (sl >= 0 && sl < nm.Length - 1) nm = nm.Substring(sl + 1); }
                     if (b.W > 70 && b.H > 26)
-                        g.DrawString(Core.Fmt(b.Node.Size) + "  " + b.Node.Name, f, t, b.X + 4, b.Y + 3);
+                        g.DrawString(Core.Fmt(b.Node.Size) + "  " + nm, f, t, b.X + 5, b.Y + 4);
                 }
             }
         }

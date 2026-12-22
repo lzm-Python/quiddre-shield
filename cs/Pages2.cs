@@ -470,6 +470,214 @@ namespace QS
             t.IsBackground = true;
             t.Start();
         }
+
+        // ---------- 占用排查 ----------
+        DataGridView gOcc;
+        TextBox tbOcc;
+
+        void BuildOcc()
+        {
+            Panel pg = NewPage("occ");
+            Header(pg, "占用排查", "查这个文件被哪个进程握着：删不掉、装不上、改不了的时候用；把文件拖进窗口也行");
+            Panel bar; Panel body = Body(pg, out bar);
+
+            DBPanel box = new DBPanel();
+            Color ibg = Theme.IsDark ? Color.FromArgb(0x12, 0x1c, 0x2e) : Color.FromArgb(0xff, 0xff, 0xff);
+            box.BackColor = ibg;
+            box.SetBounds(16, 9, 420, 30);
+            box.Paint += delegate(object s, PaintEventArgs e)
+            {
+                Panel bp2 = s as Panel;
+                if (bp2 == null || bp2.Width < 10) return;
+                e.Graphics.SmoothingMode = SmoothingMode.AntiAlias;
+                using (GraphicsPath gp = Draw.Round(new Rectangle(0, 0, bp2.Width - 1, bp2.Height - 1), 8))
+                using (Pen pen = new Pen(Theme.P.Stroke2))
+                    e.Graphics.DrawPath(pen, gp);
+            };
+            bar.Controls.Add(box);
+            RoundGrid(box, 8);
+            tbOcc = new TextBox();
+            tbOcc.BorderStyle = BorderStyle.None;
+            tbOcc.BackColor = ibg;
+            tbOcc.ForeColor = TXT;
+            tbOcc.Font = FN;
+            tbOcc.SetBounds(10, 6, 400, 20);
+            tbOcc.Anchor = AnchorStyles.Left | AnchorStyles.Right | AnchorStyles.Top;
+            box.Controls.Add(tbOcc);
+
+            Label plh = new Label();
+            plh.Text = "把文件拖进来，或粘贴完整路径";
+            plh.ForeColor = Theme.P.Dim;
+            plh.BackColor = ibg;
+            plh.Font = FN;
+            plh.AutoSize = false;
+            plh.SetBounds(12, 8, 380, 16);
+            plh.Enabled = false;
+            box.Controls.Add(plh);
+            plh.BringToFront();
+            tbOcc.Enter += delegate { plh.Visible = false; };
+            tbOcc.TextChanged += delegate { plh.Visible = tbOcc.TextLength == 0; };
+            Label tip = new Label();
+            tip.Text = "完整路径";
+            tip.ForeColor = Theme.P.Weak;
+            tip.Font = new Font("Microsoft YaHei UI", 8f);
+            tip.BackColor = Color.Transparent;
+            tip.SetBounds(444, 16, 60, 16);
+            bar.Controls.Add(tip);
+
+            gOcc = Grid(body);
+            Col(gOcc, "pid", "PID", 64, false);
+            Col(gOcc, "proc", "进程", 180, false);
+            Col(gOcc, "kind", "类型", 110, false);
+            Col(gOcc, "svc", "服务", 150, false);
+            Col(gOcc, "app", "应用名", 320, true);
+            gOcc.AllowDrop = true;
+            gOcc.DragEnter += delegate(object s, DragEventArgs e)
+            {
+                if (e.Data != null && e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effect = DragDropEffects.Copy;
+                else e.Effect = DragDropEffects.None;
+            };
+            gOcc.DragDrop += delegate(object s, DragEventArgs e)
+            {
+                if (e.Data == null || !e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+                string[] fs = (string[])e.Data.GetData(DataFormats.FileDrop);
+                if (fs == null || fs.Length == 0) return;
+                tbOcc.Text = fs[0];
+                QueryOcc(fs[0]);
+            };
+
+            Btn(bar, "查占用", delegate { QueryOcc(tbOcc.Text.Trim()); }, true);
+            Btn(bar, "清空", delegate { gOcc.Rows.Clear(); SetStatus("已清空"); }, false);
+            SetStatus("填路径或把文件拖进来再点查");
+        }
+
+        void QueryOcc(string path)
+        {
+            if (path.Length == 0) { SetStatus("先填路径，或把文件拖进表格"); return; }
+            if (Directory.Exists(path) && !File.Exists(path)) { SetStatus("这是文件夹，请填里面的具体文件"); return; }
+            if (!File.Exists(path)) { SetStatus("路径不存在：" + path); return; }
+            SetStatus("查占用：" + path);
+            Bg(delegate
+            {
+                string err;
+                List<Occupant> ls = Rm.Who(path, out err);
+                UI(delegate
+                {
+                    gOcc.Rows.Clear();
+                    if (ls == null) { SetStatus("查不出来：" + err); return; }
+                    int nSvc = 0;
+                    foreach (Occupant o in ls)
+                    {
+                        int idx = gOcc.Rows.Add(o.Pid.ToString(), o.Proc, o.Kind, o.Service, o.App);
+                        DataGridViewRow r = gOcc.Rows[idx];
+                        Color fg = TXT, bg = GRID;
+                        if (o.Kind == "服务" || o.Kind == "关键进程") { fg = DIM; nSvc++; }
+                        r.DefaultCellStyle.ForeColor = fg;
+                        r.DefaultCellStyle.BackColor = bg;
+                        r.DefaultCellStyle.SelectionForeColor = fg;
+                        r.DefaultCellStyle.SelectionBackColor = SELROW;
+                        foreach (DataGridViewCell c in r.Cells) c.ToolTipText = path;
+                    }
+                    Core.Log("占用查询 " + path + " 命中 " + ls.Count);
+                    SetStatus(ls.Count == 0 ? "没有进程占着这个文件"
+                        : ("占用进程 " + ls.Count + " 个" + (nSvc > 0 ? "，其中服务 " + nSvc : "")));
+                });
+            });
+        }
+
+        // ---------- 服务与驱动 ----------
+        DataGridView gSvc;
+        List<SvcItem> svcList = new List<SvcItem>();
+
+        void BuildSvc()
+        {
+            Panel pg = NewPage("svc");
+            Header(pg, "服务与驱动", "注册表 Services 全量：类型 / 启动方式 / 签名 / 路径；文件缺失、可疑路径、未签名自启标红，Windows 自带且已签名标灰");
+            Panel bar; Panel body = Body(pg, out bar);
+            gSvc = Grid(body);
+            Col(gSvc, "name", "服务名", 190, false);
+            Col(gSvc, "disp", "显示名", 230, false);
+            Col(gSvc, "kind", "类型", 70, false);
+            Col(gSvc, "start", "启动", 70, false);
+            Col(gSvc, "sig", "签名", 60, false);
+            Col(gSvc, "path", "路径", 400, true);
+            Col(gSvc, "risk", "标记", 110, false);
+            Btn(bar, "刷新", delegate { FillSvc(); }, false);
+            Btn(bar, "停止选中", delegate { SvcStop(); }, false);
+            Btn(bar, "禁用选中", delegate { SvcDisable(); }, false);
+            Btn(bar, "打开位置", delegate { SvcReveal(); }, false);
+            FillSvc();
+        }
+
+        void FillSvc()
+        {
+            SetStatus("读服务列表…");
+            Bg(delegate
+            {
+                List<SvcItem> ls = Svc.All();
+                UI(delegate
+                {
+                    svcList = ls;
+                    gSvc.Rows.Clear();
+                    int nBad = 0, nSys = 0;
+                    foreach (SvcItem it in ls)
+                    {
+                        int idx = gSvc.Rows.Add(it.Name, it.Display, it.Kind, it.StartLabel, it.Sig, it.Path, it.Risk);
+                        DataGridViewRow r = gSvc.Rows[idx];
+                        Color fg = TXT, bg = GRID;
+                        if (it.Risk.Length > 0) { fg = RED; bg = DANGERBG; nBad++; }
+                        else if (it.System) { fg = DIM; nSys++; }
+                        r.DefaultCellStyle.ForeColor = fg;
+                        r.DefaultCellStyle.BackColor = bg;
+                        r.DefaultCellStyle.SelectionForeColor = fg;
+                        r.DefaultCellStyle.SelectionBackColor = SELROW;
+                        r.Tag = it;
+                        if (it.Path.Length > 0) foreach (DataGridViewCell c in r.Cells) c.ToolTipText = it.Path;
+                    }
+                    SetStatus("服务与驱动 " + ls.Count + " 项：系统 " + nSys + " / 标红 " + nBad);
+                    Core.Log("服务列表 " + ls.Count + " 项，标红 " + nBad);
+                });
+            });
+        }
+
+        SvcItem SelSvc()
+        {
+            if (gSvc == null || gSvc.SelectedRows.Count == 0) { SetStatus("先选中一行"); return null; }
+            return gSvc.SelectedRows[0].Tag as SvcItem;
+        }
+
+        void SvcStop()
+        {
+            SvcItem it = SelSvc();
+            if (it == null) return;
+            if (MessageBox.Show("停止服务 " + it.Name + "？\r\n" + it.Display, Core.APP,
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            string r = Svc.Stop(it.Name);
+            Core.Log("停服务 " + it.Name + " " + r);
+            SetStatus(r);
+            FillSvc();
+        }
+
+        void SvcDisable()
+        {
+            SvcItem it = SelSvc();
+            if (it == null) return;
+            if (MessageBox.Show("把 " + it.Name + " 设为禁用？下次开机不再拉起。\r\n" + it.Display, Core.APP,
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            string r = Svc.Disable(it.Name);
+            Core.Log("禁用服务 " + it.Name + " " + r);
+            SetStatus(r);
+            FillSvc();
+        }
+
+        void SvcReveal()
+        {
+            SvcItem it = SelSvc();
+            if (it == null) return;
+            if (it.Path.Length == 0 || !File.Exists(it.Path)) { SetStatus("文件不存在，没法定位"); return; }
+            try { Process.Start("explorer.exe", "/select,\"" + it.Path + "\""); }
+            catch { }
+        }
     }
 }
 

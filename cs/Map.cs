@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
+using System.Text;
 
 namespace QS
 {
@@ -21,22 +22,204 @@ namespace QS
         public float X, Y, W, H;
     }
 
+    public class DirMeta
+    {
+        public long Ticks;
+        public long Size;
+        public long Files;
+    }
+
     public class MapScan
     {
         public long MinBytes = 10L * 1048576;
         public long Files;
+        public int Hits;
+        public Dictionary<string, DirMeta> Recs = new Dictionary<string, DirMeta>(StringComparer.OrdinalIgnoreCase);
+    }
+
+    public class MapCache
+    {
+        public string Drive = "";
+        public Dictionary<string, DirMeta> Meta = new Dictionary<string, DirMeta>(StringComparer.OrdinalIgnoreCase);
+        public Dictionary<string, Node> Blocks = new Dictionary<string, Node>(StringComparer.OrdinalIgnoreCase);
+
+        public static string CacheDir()
+        {
+            string d = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "QuiddreShield", "map");
+            try { if (!Directory.Exists(d)) Directory.CreateDirectory(d); } catch { }
+            return d;
+        }
+
+        public static string CacheFile(string drive)
+        {
+            string k = drive.Replace(":", "").Replace("\\", "").Replace("/", "");
+            if (k.Length == 0) k = "root";
+            return Path.Combine(CacheDir(), k.ToLower() + ".cache");
+        }
+
+        public static void Drop(string drive)
+        {
+            try
+            {
+                string f = CacheFile(drive);
+                if (File.Exists(f)) File.Delete(f);
+            }
+            catch { }
+        }
+
+        static string ParentOf(string dir)
+        {
+            if (dir.Length == 0) return null;
+            string d = dir.TrimEnd('\\');
+            if (d.Length == 2 && d[1] == ':') return null;
+            int i = d.LastIndexOf('\\');
+            if (i < 0) return null;
+            if (i == 2) return d.Substring(0, 3);
+            return d.Substring(0, i);
+        }
+
+        public static MapCache Load(string drive)
+        {
+            MapCache c = new MapCache();
+            c.Drive = drive;
+            string f = CacheFile(drive);
+            if (!File.Exists(f)) return c;
+            try
+            {
+                if ((DateTime.Now - File.GetLastWriteTime(f)).TotalHours > 24) return c;
+            }
+            catch { }
+            try
+            {
+                using (StreamReader sr = new StreamReader(f, Encoding.UTF8))
+                {
+                    string ln;
+                    while ((ln = sr.ReadLine()) != null)
+                    {
+                        if (ln.Length < 5) continue;
+                        string[] sp = ln.Split('\t');
+                        if (sp.Length < 3) continue;
+                        string tag = sp[0];
+                        string p = sp[1];
+                        if (tag == "D" && sp.Length >= 5)
+                        {
+                            DirMeta m = new DirMeta();
+                            try
+                            {
+                                m.Ticks = long.Parse(sp[2]);
+                                m.Size = long.Parse(sp[3]);
+                                m.Files = long.Parse(sp[4]);
+                            }
+                            catch { continue; }
+                            c.Meta[p] = m;
+                        }
+                        else if (tag == "N" || tag == "F")
+                        {
+                            Node n = new Node();
+                            n.Path = p;
+                            n.Name = (tag == "F") ? Path.GetFileName(p) : p;
+                            try { n.Size = long.Parse(sp[2]); } catch { continue; }
+                            if (tag == "F")
+                            {
+                                n.IsFile = true;
+                                n.Ext = Path.GetExtension(p).ToLower();
+                            }
+                            c.Blocks[p] = n;
+                        }
+                    }
+                }
+            }
+            catch { }
+            foreach (KeyValuePair<string, Node> kv in c.Blocks)
+            {
+                Node n = kv.Value;
+                if (kv.Key.Equals(drive, StringComparison.OrdinalIgnoreCase)) continue;
+                string par = ParentOf(kv.Key);
+                while (par != null)
+                {
+                    Node pn;
+                    if (c.Blocks.TryGetValue(par, out pn)) { pn.Kids.Add(n); break; }
+                    par = ParentOf(par);
+                }
+            }
+            return c;
+        }
+
+        // 写这一盘的缓存：目录元信息（旧缓存里的 + 本轮扫到的）+ 成块节点
+        public static void Save(string drive, Node driveNode, MapScan st, MapCache cache)
+        {
+            try
+            {
+                StringBuilder sb = new StringBuilder(1 << 20);
+                string pre = drive.TrimEnd('\\');
+                Dictionary<string, DirMeta> merge = new Dictionary<string, DirMeta>(StringComparer.OrdinalIgnoreCase);
+                if (cache != null)
+                {
+                    foreach (KeyValuePair<string, DirMeta> kv in cache.Meta)
+                        if (kv.Key.StartsWith(pre, StringComparison.OrdinalIgnoreCase)) merge[kv.Key] = kv.Value;
+                }
+                foreach (KeyValuePair<string, DirMeta> kv in st.Recs)
+                    if (kv.Key.StartsWith(pre, StringComparison.OrdinalIgnoreCase)) merge[kv.Key] = kv.Value;
+                foreach (KeyValuePair<string, DirMeta> kv in merge)
+                {
+                    DirMeta m = kv.Value;
+                    sb.Append("D\t").Append(kv.Key).Append('\t').Append(m.Ticks).Append('\t')
+                        .Append(m.Size).Append('\t').Append(m.Files).Append("\r\n");
+                }
+                if (driveNode != null) WriteBlocks(sb, driveNode, drive, st.MinBytes);
+                File.WriteAllText(CacheFile(drive), sb.ToString(), Encoding.UTF8);
+            }
+            catch { }
+        }
+
+        static void WriteBlocks(StringBuilder sb, Node n, string rootPath, long min)
+        {
+            if (n.IsFile) return;
+            if (!n.Path.Equals(rootPath, StringComparison.OrdinalIgnoreCase) && n.Size < min) return;
+            sb.Append("N\t").Append(n.Path).Append('\t').Append(n.Size).Append("\r\n");
+            foreach (Node k in n.Kids)
+            {
+                if (k.IsFile)
+                {
+                    if (k.Size < min) continue;
+                    sb.Append("F\t").Append(k.Path).Append('\t').Append(k.Size).Append("\r\n");
+                }
+                else WriteBlocks(sb, k, rootPath, min);
+            }
+        }
     }
 
     public static class Map
     {
         public const int MaxBlocks = 90;
 
-        public static Node ScanDir(string path, MapScan st, Action<long> prog, Func<bool> stop)
+        public static Node ScanDir(string path, MapScan st, Action<long> prog, Func<bool> stop, MapCache cache)
         {
             Node nd = new Node();
             nd.Path = path;
             nd.Name = path;
             long total = 0;
+            long ticks = 0;
+            try { ticks = new DirectoryInfo(path).LastWriteTimeUtc.Ticks; }
+            catch { }
+
+            if (cache != null && ticks != 0)
+            {
+                DirMeta m;
+                if (cache.Meta.TryGetValue(path, out m) && m.Ticks == ticks)
+                {
+                    st.Files += m.Files;
+                    st.Hits++;
+                    st.Recs[path] = m;
+                    Node hit;
+                    if (cache.Blocks.TryGetValue(path, out hit)) return hit;
+                    nd.Size = m.Size;
+                    return nd;
+                }
+            }
+
+            long nfiles = 0;
             try
             {
                 DirectoryInfo di = new DirectoryInfo(path);
@@ -45,7 +228,7 @@ namespace QS
                     if (stop != null && stop()) break;
                     if (Core.Skipped(d.FullName)) continue;
                     if ((d.Attributes & FileAttributes.ReparsePoint) != 0) continue;
-                    Node kid = ScanDir(d.FullName, st, prog, stop);
+                    Node kid = ScanDir(d.FullName, st, prog, stop, cache);
                     total += kid.Size;
                     if (kid.Size >= st.MinBytes) nd.Kids.Add(kid);
                 }
@@ -55,6 +238,7 @@ namespace QS
                     long sz = 0;
                     try { sz = f.Length; } catch { continue; }
                     total += sz;
+                    nfiles++;
                     st.Files++;
                     if (prog != null && st.Files % 3000 == 0) prog(st.Files);
                     if (sz >= st.MinBytes)
@@ -70,11 +254,27 @@ namespace QS
                 }
             }
             catch { }
+
             nd.Size = total;
+            DirMeta rec = new DirMeta();
+            rec.Ticks = ticks;
+            rec.Size = total;
+            rec.Files = nfiles;
+            st.Recs[path] = rec;
             return nd;
         }
 
+        public static Node ScanDir(string path, MapScan st, Action<long> prog, Func<bool> stop)
+        {
+            return ScanDir(path, st, prog, stop, null);
+        }
+
         public static Node ScanRoots(List<string> roots, Action<long> prog, Func<bool> stop, out long files)
+        {
+            return ScanRoots(roots, prog, stop, out files, null);
+        }
+
+        public static Node ScanRoots(List<string> roots, Action<long> prog, Func<bool> stop, out long files, Action<Node> partial)
         {
             MapScan st = new MapScan();
             Node all = new Node();
@@ -82,9 +282,21 @@ namespace QS
             all.Path = "";
             foreach (string r in roots)
             {
-                Node n = ScanDir(r, st, prog, stop);
+                MapCache cache = MapCache.Load(r);
+                Node n = ScanDir(r, st, prog, stop, cache);
                 all.Kids.Add(n);
                 all.Size += n.Size;
+                if (partial != null)
+                {
+                    Node snap = new Node();
+                    snap.Name = all.Name;
+                    snap.Path = all.Path;
+                    snap.Size = all.Size;
+                    snap.Kids = new List<Node>(all.Kids);
+                    partial(snap);
+                }
+                MapCache.Save(r, n, st, cache);
+                st.Recs.Clear();
             }
             files = st.Files;
             return all;
@@ -234,5 +446,3 @@ namespace QS
         }
     }
 }
-
-

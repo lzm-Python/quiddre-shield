@@ -390,7 +390,8 @@ namespace QS
             sideCard.Controls.Add(navPanel);
 
             string[] items = { "自启守卫|guard", "内存|mem", "未响应|hang", "空间地图|map", "垃圾清理|junk",
-                "深度清理|deep", "大文件|big", "查重|dup", "搬家|move", "文件扫描|scan", "极客环境|env", "日志|log" };
+                "深度清理|deep", "大文件|big", "查重|dup", "搬家|move", "文件扫描|scan",
+                "占用排查|occ", "服务驱动|svc", "极客环境|env", "日志|log" };
             navList.Clear(); navs.Clear();
             foreach (string it in items)
             {
@@ -670,8 +671,11 @@ namespace QS
         {
             long files;
             Node r = Map.ScanRoots(new List<string> { root }, null, delegate { return false; }, out files);
-            mapRoot = r; mapCur = r; mapStack.Clear();
-            if (r.Kids.Count == 1) { mapStack.Push(r); mapCur = r.Kids[0]; }
+            mapRoot = r;
+            List<Node> sk = new List<Node>();
+            mapCur = AutoIn(r, sk);
+            mapStack.Clear();
+            foreach (Node q in sk) mapStack.Push(q);
             Redraw();
             Application.DoEvents();
             return mapBlocks.Count > 0;

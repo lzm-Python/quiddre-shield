@@ -57,11 +57,12 @@ namespace QS
             try
             {
                 long files;
-                Node root = Map.ScanRoots(new List<string> { Environment.GetEnvironmentVariable("TEMP") }, null, null, out files);
+                Node root = Map.ScanRoots(new List<string> { Environment.GetEnvironmentVariable("QSMAPROOT") == null ? Environment.GetEnvironmentVariable("TEMP") : Environment.GetEnvironmentVariable("QSMAPROOT") }, null, null, out files);
                 List<Block> bs = Map.Layout(Map.BlocksOf(root), 0, 0, 400, 300);
                 double cover = 0;
                 foreach (Block b in bs) cover += b.W * b.H;
                 o.AppendLine("地图扫 " + files + " 个文件，块 " + bs.Count + "，覆盖 " + (cover / 120000 * 100).ToString("0") + "%");
+                o.AppendLine("地图根子节点 " + root.Kids.Count + " 合计 " + root.Size + "，一级子 " + (root.Kids.Count > 0 ? root.Kids[0].Kids.Count : 0));
             }
             catch (Exception e) { o.AppendLine("map " + e.Message); }
 
@@ -74,6 +75,23 @@ namespace QS
                 o.AppendLine("深度项 " + its.Count + " 个，本机命中 " + hit.Count + " 个：" + string.Join(",", hit.ToArray()));
             }
             catch (Exception e) { o.AppendLine("deep " + e.Message); }
+
+            try
+            {
+                List<SvcItem> sv = Svc.All();
+                int bad = 0, sys = 0;
+                foreach (SvcItem it in sv) { if (it.Risk.Length > 0) bad++; else if (it.System) sys++; }
+                o.AppendLine("服务 " + sv.Count + " 项：系统 " + sys + " / 标红 " + bad);
+            }
+            catch (Exception e) { o.AppendLine("svc " + e.Message); }
+
+            try
+            {
+                string err;
+                List<Occupant> oc = Rm.Who(System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName, out err);
+                o.AppendLine("占用查询 " + (oc == null ? ("失败 " + err) : (oc.Count + " 个进程")));
+            }
+            catch (Exception e) { o.AppendLine("rm " + e.Message); }
 
             try
             {
