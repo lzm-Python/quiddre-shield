@@ -11,7 +11,7 @@ namespace QS
     public static class Core
     {
         public const string APP = "Quiddre Shield";
-        public const string VER = "1.9";
+        public const string VER = "2.0";
 
         public static readonly string HOME = Path.Combine(
             Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "QuiddreShield");
@@ -25,6 +25,10 @@ namespace QS
         public static bool Monitor = true;
         public static int MinWsMb = 50;
         public static List<string> White = new List<string>();
+
+        public static bool TrayOn = true;
+        public static bool Patrol = true;
+        public static int PatrolMin = 30;
 
         static readonly object _loglock = new object();
 
@@ -53,6 +57,9 @@ namespace QS
                     string k = ln.Substring(0, i).Trim();
                     string v = ln.Substring(i + 1).Trim();
                     if (k == "monitor") Monitor = v != "0";
+                    else if (k == "tray") TrayOn = v != "0";
+                    else if (k == "patrol") Patrol = v != "0";
+                    else if (k == "pmin") { int t; if (int.TryParse(v, out t) && t >= 5) PatrolMin = t; }
                     else if (k == "minws") { int t; if (int.TryParse(v, out t)) MinWsMb = t; }
                     else if (k == "white")
                     {
@@ -71,6 +78,9 @@ namespace QS
                 Directory.CreateDirectory(HOME);
                 StringBuilder b = new StringBuilder();
                 b.AppendLine("monitor=" + (Monitor ? "1" : "0"));
+                b.AppendLine("tray=" + (TrayOn ? "1" : "0"));
+                b.AppendLine("patrol=" + (Patrol ? "1" : "0"));
+                b.AppendLine("pmin=" + PatrolMin);
                 b.AppendLine("minws=" + MinWsMb);
                 b.AppendLine("white=" + string.Join("|", White.ToArray()));
                 File.WriteAllText(CFGF, b.ToString(), Encoding.UTF8);

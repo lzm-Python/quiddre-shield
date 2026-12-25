@@ -130,5 +130,33 @@ namespace QS
                 SetStatus("提权被取消，或系统拒绝了请求");
             }
         }
+
+        public static bool StartHidden = false;
+        public static bool NoTray = false;
+        bool trayTold = false;
+
+        protected override void OnShown(EventArgs e)
+        {
+            base.OnShown(e);
+            if (!NoTray) Tray.Start(this);
+            if (StartHidden) Hide();
+        }
+
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (e.CloseReason == CloseReason.UserClosing && Core.TrayOn && !NoTray)
+            {
+                e.Cancel = true;
+                Hide();
+                if (!trayTold)
+                {
+                    trayTold = true;
+                    Tray.Balloon("已缩到托盘，右键托盘图标可以巡查、提权或退出");
+                }
+                return;
+            }
+            Tray.Shutdown();
+            base.OnFormClosing(e);
+        }
     }
 }

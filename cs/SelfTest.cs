@@ -141,6 +141,9 @@ namespace QS
             }
             catch (Exception e) { o.AppendLine("check " + e.Message); }
 
+            try { o.AppendLine("巡查 " + Tray.Scan()); }
+            catch (Exception e) { o.AppendLine("patrol " + e.Message); }
+
             try
             {
                 o.AppendLine("hash " + BitConverter.ToString(System.Security.Cryptography.SHA1.Create().ComputeHash(Encoding.ASCII.GetBytes("x"))).Replace("-", "").Substring(0, 8).ToLower() + " 后端 builtin");

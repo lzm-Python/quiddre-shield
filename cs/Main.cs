@@ -23,6 +23,7 @@ namespace QS
             if (args.Length > 0 && args[0] == "--selftest") { SelfTest.Run(); return; }
             if (args.Length > 1 && args[0] == "--shot")
             {
+                MainForm.NoTray = true;
                 try
                 {
                     if (args.Length > 3 && args[3] == "light") { Theme.IsDark = false; Theme.P = Theme.L; }
@@ -61,6 +62,7 @@ namespace QS
                 return;
             }
             if (args.Length > 0 && args[0].StartsWith("--page=")) MainForm.StartPage = args[0].Substring(7);
+            if (args.Length > 0 && args[0] == "--tray") MainForm.StartHidden = true;
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new MainForm());
@@ -668,7 +670,7 @@ namespace QS
             if (key == "check" && gCheck != null && gCheck.Rows.Count == 0 && !chkBusy) RunCheck();
         }
 
-        void SetStatus(string s) { try { if (status != null) { status.Msg = s; status.Invalidate(); } } catch { } }
+        public void SetStatus(string s) { try { if (status != null) { status.Msg = s; status.Invalidate(); } } catch { } }
 
         // 截图辅助：同步扫一个根并铺块，只给 --shot 用
         public bool ScanRootForShot(string root)

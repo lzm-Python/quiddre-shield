@@ -2,11 +2,18 @@
 
 Windows 本地安全壳。只观察、只弹窗、只做可撤销的动作：不驻留驱动、不装服务、不云查杀、不联网。
 
-当前版本 1.9，C# / .NET Framework 4.8 / WinForms，单目录零依赖，成品一个 exe 约 265 KB。系统自带 `csc.exe` 就能编译，不需要 Visual Studio、不需要 NuGet、不需要运行时装。
+当前版本 2.0，C# / .NET Framework 4.8 / WinForms，单目录零依赖，成品一个 exe 约 272 KB。系统自带 `csc.exe` 就能编译，不需要 Visual Studio、不需要 NuGet、不需要运行时装。
 
 ## 下载
 
-到 Release 页取 `Quiddre-Shield-1.9.exe`，双击即用。仓库里另有 `取回成品.ps1`，匿名调 GitHub API 把最新一版拉回本地并打印 SHA256。
+到 Release 页取 `Quiddre-Shield-2.0.exe`，双击即用。仓库里另有 `取回成品.ps1`，匿名调 GitHub API 把最新一版拉回本地并打印 SHA256。
+
+## 2.0 改了什么
+
+- 托盘常驻。程序缩到托盘，双击左键唤回窗口；右键菜单有打开界面、立即巡查、一键体检、开机自启、退出。点窗口右上角 × 不再退出，而是缩到托盘并气泡提示一次，真要退出走托盘菜单。
+- 定时巡查。默认 30 分钟一轮（`config.txt` 里 `pmin=` 可改，最小 5 分钟），启动两分钟后先跑一次。每轮看四样：服务标红数、自启项有没有新增、有没有窗口卡死、系统盘是不是掉到 10% 以下。自启项对比存在 `%LOCALAPPDATA%\QuiddreShield\guard.snap`，新增会指出名字；有情况弹气泡，没情况只更新托盘提示文字。
+- 开机自启。托盘菜单勾选即写 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run` 的 `QuiddreShield` 值，带 `--tray` 参数，登录后静默进托盘不弹窗。写入前把自己加进自启白名单，不会自己拦自己。
+- `--tray` 参数直接静默启动，只留托盘图标。
 
 ## 1.9 改了什么
 
@@ -88,7 +95,7 @@ cd cs
 csc /nologo /target:winexe /optimize+ /platform:anycpu ^
  /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Security.dll ^
  /win32icon:..\assets\icon.ico /out:"Quiddre Shield.exe" ^
- Theme.cs Core.cs Deep.cs Env.cs Hung.cs Map.cs MemInfo.cs Pages.cs Pages2.cs Pages3.cs Main.cs SelfTest.cs Tools.cs Rm.cs Svc.cs Guard.cs Checks.cs
+ Theme.cs Core.cs Deep.cs Env.cs Hung.cs Map.cs MemInfo.cs Pages.cs Pages2.cs Pages3.cs Main.cs SelfTest.cs Tools.cs Rm.cs Svc.cs Guard.cs Checks.cs Tray.cs
 ```
 
 仓库根目录的 `build-cs.bat` 是同一串命令，图标路径必须写绝对路径或按脚本里的 `%~dp0` 解析，相对路径会按 csc 的工作目录解析导致失败。
@@ -118,6 +125,7 @@ csc /nologo /target:winexe /optimize+ /platform:anycpu ^
 - `cs/Svc.cs`：注册表 Services 枚举、签名判定、停止与禁用。
 - `cs/Guard.cs`：四处自启汇总（Run / 启动夹 / 计划任务 / 自启服务）与撤销。
 - `cs/Checks.cs`：一键体检的数据采集、三档判断与结论生成，`IsAdmin()` 也在里面。
+- `cs/Tray.cs`：托盘图标、右键菜单、定时巡查、开机自启读写。
 - `cs/MemInfo.cs`：内存五列（硬错误/秒、提交、工作集、可共享、专用）。
 - `cs/Pages.cs` / `cs/Pages2.cs` / `cs/Pages3.cs`：各页控件与后台任务调度。
 - `cs/SelfTest.cs`：`--selftest` 的自检项。
@@ -130,6 +138,6 @@ csc /nologo /target:winexe /optimize+ /platform:anycpu ^
 - 不用 UPX 之类压缩壳，压缩壳只会拉高杀软误报。
 - 危险动作一律先备份或留证据，能还原。
 
-版本线：1.1 起是 Python + tkinter，打包后 7.9 MB；1.5 起改 C#，成品 200 KB 级；1.5.5 上线可拖动的空间地图；1.6 换新界面；1.6.1 补浅色地图专用配色与扫描实现；1.7 加地图缓存与边扫边画，新增占用排查、服务与驱动两页；1.8 把计划任务与自动启动的服务并进自启守卫；1.9 加一键体检与管理员提权，服务签名只查自动启动项。
+版本线：1.1 起是 Python + tkinter，打包后 7.9 MB；1.5 起改 C#，成品 200 KB 级；1.5.5 上线可拖动的空间地图；1.6 换新界面；1.6.1 补浅色地图专用配色与扫描实现；1.7 加地图缓存与边扫边画，新增占用排查、服务与驱动两页；1.8 把计划任务与自动启动的服务并进自启守卫；1.9 加一键体检与管理员提权，服务签名只查自动启动项；2.0 上托盘常驻与定时巡查。
 
 许可证 MIT，见 `LICENSE`。
