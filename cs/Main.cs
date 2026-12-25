@@ -60,6 +60,7 @@ namespace QS
                 }
                 return;
             }
+            if (args.Length > 0 && args[0].StartsWith("--page=")) MainForm.StartPage = args[0].Substring(7);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             Application.Run(new MainForm());
@@ -193,6 +194,8 @@ namespace QS
 
     partial class MainForm : Form
     {
+        public static string StartPage = "";
+
         // 主题色（每套配色重建时刷新，名字保持旧代码不变）
         Color BG, SIDE, CARD, LINE, TXT, DIM, ACC, WARN, RED, BLUE, GRID, DANGERBG, SELROW;
         Bitmap IC_CORE, IC_APP, IC_BAD;
@@ -247,7 +250,7 @@ namespace QS
             ApplyPalette();
             BuildShell();
             BuildPages();
-            Go("guard");
+            Go(StartPage.Length > 0 && pages.ContainsKey(StartPage) ? StartPage : "guard");
             StartGuard();
         }
 
@@ -389,7 +392,7 @@ namespace QS
             navPanel.BackColor = Color.Transparent;
             sideCard.Controls.Add(navPanel);
 
-            string[] items = { "自启守卫|guard", "内存|mem", "未响应|hang", "空间地图|map", "垃圾清理|junk",
+            string[] items = { "一键体检|check", "自启守卫|guard", "内存|mem", "未响应|hang", "空间地图|map", "垃圾清理|junk",
                 "深度清理|deep", "大文件|big", "查重|dup", "搬家|move", "文件扫描|scan",
                 "占用排查|occ", "服务驱动|svc", "极客环境|env", "日志|log" };
             navList.Clear(); navs.Clear();
@@ -662,6 +665,7 @@ namespace QS
             if (navs.TryGetValue(key, out me)) { me.On = true; me.Invalidate(); }
             if (key == "env" && rtbEnv != null && rtbEnv.Text.Length == 0)
                 Bg(delegate { string t = Env.Report(); UI(delegate { rtbEnv.Text = t; }); });
+            if (key == "check" && gCheck != null && gCheck.Rows.Count == 0 && !chkBusy) RunCheck();
         }
 
         void SetStatus(string s) { try { if (status != null) { status.Msg = s; status.Invalidate(); } } catch { } }

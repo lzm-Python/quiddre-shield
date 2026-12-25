@@ -2,11 +2,18 @@
 
 Windows 本地安全壳。只观察、只弹窗、只做可撤销的动作：不驻留驱动、不装服务、不云查杀、不联网。
 
-当前版本 1.8，C# / .NET Framework 4.8 / WinForms，单目录零依赖，成品一个 exe 约 258 KB。系统自带 `csc.exe` 就能编译，不需要 Visual Studio、不需要 NuGet、不需要运行时装。
+当前版本 1.9，C# / .NET Framework 4.8 / WinForms，单目录零依赖，成品一个 exe 约 265 KB。系统自带 `csc.exe` 就能编译，不需要 Visual Studio、不需要 NuGet、不需要运行时装。
 
 ## 下载
 
-到 Release 页取 `Quiddre-Shield-1.8.exe`，双击即用。仓库里另有 `取回成品.ps1`，匿名调 GitHub API 把最新一版拉回本地并打印 SHA256。
+到 Release 页取 `Quiddre-Shield-1.9.exe`，双击即用。仓库里另有 `取回成品.ps1`，匿名调 GitHub API 把最新一版拉回本地并打印 SHA256。
+
+## 1.9 改了什么
+
+- 新页「一键体检」，排在导航第一个。一屏把自启、服务、进程、未响应窗口、临时文件、深度清理、系统盘剩余、用户 PATH、Python、当前权限十项合成一张表，每项给「好 / 留意 / 注意」三档判断，顶部一句话结论（没问题，还是几项要看一看），并写明该去哪一页动手。双击任何一行直接跳到对应页。
+- 加「以管理员重启」：`ShellExecute` 带 `runas` 谓词重新拉起自己，带 `--page=check` 回到体检页。禁计划任务、停服务、删 HKLM 下的项这些原来在普通权限下必然失败的动作，现在有个明确入口。
+- 服务页提速：`Svc.Judge` 只对 `Start<=2`（引导 / 系统 / 自动）的项读 PE 签名，手动和禁用服务的签名列显示 `-`。本机自检从二十秒降到五秒，服务页打开也快了一截。
+- 体检页复用了同一份服务列表算自启，不重复扫两遍。
 
 ## 1.8 改了什么
 
@@ -38,8 +45,9 @@ Windows 本地安全壳。只观察、只弹窗、只做可撤销的动作：不
 - 只有一个盘根时不再卡在「全部」那一层，扫描完自动进到盘里；「返回上级」仍能回到全部。
 - `--shot` 拿到 `map` 页会先同步扫第一个盘再截图，也可用环境变量 `QSMAPROOT` 指定要扫的根，方便出图核对配色。
 
-## 十四个页签
+## 十五个页签
 
+- 一键体检：自启、服务、进程、未响应、临时文件、深度清理、系统盘、PATH、Python、权限十项汇总，一句话结论，双击跳页。
 - 自启守卫：注册表 8 条 Run/RunOnce、两个启动文件夹、计划任务、自动启动的服务，四处合成一张表；新写入 Run 的当场弹窗，拒绝即删；选中一条可撤销（删值 / 删文件 / 禁任务 / 禁服务）。
 - 内存：按专用工作集排序列进程，跳过关键进程，调 `EmptyWorkingSet` 把后台工作集压出去；核心进程灰字禁杀、普通白字可杀、高占用红字警告。
 - 未响应：`IsHungAppWindow` 找卡死的窗，显示 PID / 进程名 / 标题，可结束选中进程。
@@ -80,10 +88,8 @@ cd cs
 csc /nologo /target:winexe /optimize+ /platform:anycpu ^
  /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Security.dll ^
  /win32icon:..\assets\icon.ico /out:"Quiddre Shield.exe" ^
- Theme.cs Core.cs Deep.cs Env.cs Hung.cs Map.cs MemInfo.cs Pages.cs Pages2.cs Main.cs SelfTest.cs Tools.cs Rm.cs Svc.cs Guard.cs
+ Theme.cs Core.cs Deep.cs Env.cs Hung.cs Map.cs MemInfo.cs Pages.cs Pages2.cs Pages3.cs Main.cs SelfTest.cs Tools.cs Rm.cs Svc.cs Guard.cs Checks.cs
 ```
-
-仓库根目录的 `build-cs.bat` 是同一串命令，图标路径必须写绝对路径或按脚本里的 `%~dp0` 解析，相对路径会按 csc 的工作目录解析导致失败。
 
 仓库根目录的 `build-cs.bat` 是同一串命令，图标路径必须写绝对路径或按脚本里的 `%~dp0` 解析，相对路径会按 csc 的工作目录解析导致失败。
 
@@ -96,7 +102,7 @@ csc /nologo /target:winexe /optimize+ /platform:anycpu ^
 
 `--selftest` 跑完把结果写到 `%LOCALAPPDATA%\QuiddreShield\selftest.txt`：配置路径、自启项数、盘符、进程数、可清临时量、基线 walk、风险打分样例、哈希后端、Python 版本、PATH 体检、未响应窗口数、地图块覆盖、深度项命中。
 
-`--shot` 抓一张界面图，第二个参数是页 key（guard / mem / hang / map / junk / deep / big / dup / move / scan / occ / svc / env / log），第三个参数写 `light` 切浅色。抓图走 `PrintWindow`，失败回落 `CopyFromScreen`。
+`--shot` 抓一张界面图，第二个参数是页 key（check / guard / mem / hang / map / junk / deep / big / dup / move / scan / occ / svc / env / log），第三个参数写 `light` 切浅色。抓图走 `PrintWindow`，失败回落 `CopyFromScreen`。
 
 ## 目录
 
@@ -111,8 +117,9 @@ csc /nologo /target:winexe /optimize+ /platform:anycpu ^
 - `cs/Rm.cs`：Restart Manager 查询文件占用。
 - `cs/Svc.cs`：注册表 Services 枚举、签名判定、停止与禁用。
 - `cs/Guard.cs`：四处自启汇总（Run / 启动夹 / 计划任务 / 自启服务）与撤销。
+- `cs/Checks.cs`：一键体检的数据采集、三档判断与结论生成，`IsAdmin()` 也在里面。
 - `cs/MemInfo.cs`：内存五列（硬错误/秒、提交、工作集、可共享、专用）。
-- `cs/Pages.cs` / `cs/Pages2.cs`：各页控件与后台任务调度。
+- `cs/Pages.cs` / `cs/Pages2.cs` / `cs/Pages3.cs`：各页控件与后台任务调度。
 - `cs/SelfTest.cs`：`--selftest` 的自检项。
 - `QuiddreShield.py` 与 `qs_*.py`：1.4 的 Python 版源码，保留作参考，不再维护。
 
@@ -123,6 +130,6 @@ csc /nologo /target:winexe /optimize+ /platform:anycpu ^
 - 不用 UPX 之类压缩壳，压缩壳只会拉高杀软误报。
 - 危险动作一律先备份或留证据，能还原。
 
-版本线：1.1 起是 Python + tkinter，打包后 7.9 MB；1.5 起改 C#，成品 200 KB 级；1.5.5 上线可拖动的空间地图；1.6 换新界面；1.6.1 补浅色地图专用配色与扫描实现；1.7 加地图缓存与边扫边画，新增占用排查、服务与驱动两页；1.8 把计划任务与自动启动的服务并进自启守卫。
+版本线：1.1 起是 Python + tkinter，打包后 7.9 MB；1.5 起改 C#，成品 200 KB 级；1.5.5 上线可拖动的空间地图；1.6 换新界面；1.6.1 补浅色地图专用配色与扫描实现；1.7 加地图缓存与边扫边画，新增占用排查、服务与驱动两页；1.8 把计划任务与自动启动的服务并进自启守卫；1.9 加一键体检与管理员提权，服务签名只查自动启动项。
 
 许可证 MIT，见 `LICENSE`。

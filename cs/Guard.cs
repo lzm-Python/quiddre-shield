@@ -23,6 +23,12 @@ namespace QS
     {
         public static List<AutoItem> All()
         {
+            return All(null);
+        }
+
+        // 传进来已经扫好的服务列表就复用，体检页不用扫两遍
+        public static List<AutoItem> All(List<SvcItem> svcs)
+        {
             List<AutoItem> res = new List<AutoItem>();
 
             try
@@ -61,7 +67,7 @@ namespace QS
             catch { }
 
             try { res.AddRange(Tasks()); } catch { }
-            try { res.AddRange(AutoSvcs()); } catch { }
+            try { res.AddRange(AutoSvcs(svcs)); } catch { }
 
             res.Sort(delegate(AutoItem a, AutoItem b)
             {
@@ -246,8 +252,14 @@ namespace QS
 
         public static List<AutoItem> AutoSvcs()
         {
+            return AutoSvcs(null);
+        }
+
+        public static List<AutoItem> AutoSvcs(List<SvcItem> svcs)
+        {
             List<AutoItem> res = new List<AutoItem>();
-            foreach (SvcItem s in Svc.All())
+            if (svcs == null) svcs = Svc.All();
+            foreach (SvcItem s in svcs)
             {
                 if (s.Kind != "服务" || s.Start != 2) continue;
                 AutoItem a = new AutoItem();

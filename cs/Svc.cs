@@ -203,6 +203,8 @@ namespace QS
                 return;
             }
             if (BadDir(it.Path)) { it.Risk = "可疑路径"; return; }
+            // 手动和禁用服务开机不会自己起来，查签名没意义，几百项逐个读 PE 太慢
+            if (it.Start > 2) { it.Sig = "-"; return; }
             bool? sig = Core.PeSigned(it.Path);
             if (sig == true) it.Sig = "有";
             else if (sig == false)

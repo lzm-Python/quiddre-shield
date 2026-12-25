@@ -132,6 +132,17 @@ namespace QS
 
             try
             {
+                CheckResult cr = Checks.Run();
+                List<string> rs = new List<string>();
+                foreach (CheckRow x in cr.Rows) rs.Add(x.Name + ":" + x.Judg);
+                o.AppendLine("体检 " + cr.Rows.Count + " 项，注意 " + cr.Bad + " 留意 " + cr.Warn + " → " + cr.Head);
+                o.AppendLine("体检明细 " + string.Join(" ", rs.ToArray()));
+                o.AppendLine("权限 " + (Checks.IsAdmin() ? "管理员" : "普通用户"));
+            }
+            catch (Exception e) { o.AppendLine("check " + e.Message); }
+
+            try
+            {
                 o.AppendLine("hash " + BitConverter.ToString(System.Security.Cryptography.SHA1.Create().ComputeHash(Encoding.ASCII.GetBytes("x"))).Replace("-", "").Substring(0, 8).ToLower() + " 后端 builtin");
             }
             catch { }

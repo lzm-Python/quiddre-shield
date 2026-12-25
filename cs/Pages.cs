@@ -17,6 +17,7 @@ namespace QS
         // ---------- 各页 ----------
         void BuildPages()
         {
+            BuildCheck();
             BuildGuard();
             BuildMem();
             BuildHang();
