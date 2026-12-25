@@ -171,27 +171,7 @@ namespace QS
                                 default: it.StartLabel = "禁用"; break;
                             }
 
-                            bool sysDir = it.Path.Length > 0 && it.Path.ToLower().StartsWith(windir);
-                            it.System = sysDir;
-                            if (it.Path.Length == 0) it.Risk = it.Start <= 2 ? "路径为空" : "";
-                            else if (!File.Exists(it.Path))
-                            {
-                                it.Sig = "缺失";
-                                it.Risk = it.Start <= 2 ? "文件缺失" : "";
-                            }
-                            else if (BadDir(it.Path)) it.Risk = "可疑路径";
-                            else
-                            {
-                                bool? sig = Core.PeSigned(it.Path);
-                                if (sig == true) it.Sig = "有";
-                                else if (sig == false)
-                                {
-                                    // 系统目录里的文件多数靠 catalog 签名，PE 本身没内嵌证书，不据此判风险
-                                    it.Sig = sysDir ? "catalog" : "无";
-                                    if (!sysDir && it.Start <= 2) it.Risk = "未签名自启";
-                                }
-                                else it.Sig = "?";
-                            }
+                            Judge(it, windir);
                             res.Add(it);
                         }
                     }
@@ -206,6 +186,32 @@ namespace QS
                 return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
             });
             return res;
+        }
+
+        // 标红判定单独抽出来，自检可以拿假样本走一遍，不用真往注册表里写服务
+        public static void Judge(SvcItem it, string windir)
+        {
+            bool sysDir = it.Path.Length > 0 && it.Path.ToLower().StartsWith(windir);
+            it.System = sysDir;
+            it.Risk = "";
+            it.Sig = "";
+            if (it.Path.Length == 0) { it.Risk = it.Start <= 2 ? "路径为空" : ""; return; }
+            if (!File.Exists(it.Path))
+            {
+                it.Sig = "缺失";
+                it.Risk = it.Start <= 2 ? "文件缺失" : "";
+                return;
+            }
+            if (BadDir(it.Path)) { it.Risk = "可疑路径"; return; }
+            bool? sig = Core.PeSigned(it.Path);
+            if (sig == true) it.Sig = "有";
+            else if (sig == false)
+            {
+                // 系统目录里的文件多数靠 catalog 签名，PE 本身没内嵌证书，不据此判风险
+                it.Sig = sysDir ? "catalog" : "无";
+                if (!sysDir && it.Start <= 2) it.Risk = "未签名自启";
+            }
+            else it.Sig = "?";
         }
 
         static IntPtr SvcHandle(string name, out IntPtr scm)

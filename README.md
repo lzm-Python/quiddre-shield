@@ -2,11 +2,20 @@
 
 Windows 本地安全壳。只观察、只弹窗、只做可撤销的动作：不驻留驱动、不装服务、不云查杀、不联网。
 
-当前版本 1.7，C# / .NET Framework 4.8 / WinForms，单目录零依赖，成品一个 exe 约 250 KB。系统自带 `csc.exe` 就能编译，不需要 Visual Studio、不需要 NuGet、不需要运行时装。
+当前版本 1.8，C# / .NET Framework 4.8 / WinForms，单目录零依赖，成品一个 exe 约 258 KB。系统自带 `csc.exe` 就能编译，不需要 Visual Studio、不需要 NuGet、不需要运行时装。
 
 ## 下载
 
-到 Release 页取 `Quiddre-Shield-1.7.exe`，双击即用。仓库里另有 `取回成品.ps1`，匿名调 GitHub API 把最新一版拉回本地并打印 SHA256。
+到 Release 页取 `Quiddre-Shield-1.8.exe`，双击即用。仓库里另有 `取回成品.ps1`，匿名调 GitHub API 把最新一版拉回本地并打印 SHA256。
+
+## 1.8 改了什么
+
+- 自启守卫从两处扩到四处：原来的 8 条 Run/RunOnce 注册表路径与两个启动文件夹，加上计划任务和自动启动的服务。计划任务走 `Schedule.Service` COM，递归遍历所有任务文件夹，只收「开机 / 登录 / 注册后」触发的，隐藏任务一起枚举（`GetTasks(1)`）；服务只收 `Start=2` 的自动启动项，驱动不算。四条来源统一在一张表里，按「第三方在前、Windows 自带在后」排，自带项灰字。
+- 撤销按来源分派：注册表删值、启动夹删文件、计划任务走 `schtasks /Change /DISABLE`、服务走 `ChangeServiceConfig` 改成禁用。
+- 服务标红判定从 `All()` 里抽成 `Svc.Judge()`，自检里造三条假样本走一遍（不存在的文件、落在 temp 的真文件、`svchost.exe`），确认「文件缺失 / 可疑路径 / 系统文件不标红且签名有」三种结论都对。这样标红逻辑不用往注册表里写脏数据也能验。
+- 服务页的显示名若是 `@xxx.dll,-123` 这类资源引用，用 `SHLoadIndirectString` 解析，解不出就退回服务名，不再出现 `@1394.inf,%PCI\CC_0C...` 这种半截乱码。
+- 空间地图补了两处：一层里只有一个大块时自动钻进去（最多两层），画布放大到视口的 1.5 倍，块标签只显示末段目录名，避免整屏同色看不出内容。
+
 
 ## 1.7 改了什么
 
@@ -31,7 +40,7 @@ Windows 本地安全壳。只观察、只弹窗、只做可撤销的动作：不
 
 ## 十四个页签
 
-- 自启守卫：盯 8 条 Run/RunOnce 注册表路径与两个启动文件夹，新写入自启的当场弹窗，拒绝即删；列表可撤销，删前先备份值。
+- 自启守卫：注册表 8 条 Run/RunOnce、两个启动文件夹、计划任务、自动启动的服务，四处合成一张表；新写入 Run 的当场弹窗，拒绝即删；选中一条可撤销（删值 / 删文件 / 禁任务 / 禁服务）。
 - 内存：按专用工作集排序列进程，跳过关键进程，调 `EmptyWorkingSet` 把后台工作集压出去；核心进程灰字禁杀、普通白字可杀、高占用红字警告。
 - 未响应：`IsHungAppWindow` 找卡死的窗，显示 PID / 进程名 / 标题，可结束选中进程。
 - 空间地图：全盘目录树 + squarified treemap，面积严格等于字节；左键钻进下一层，右键退回上一级，按住左键拖动可看视口外区域。
@@ -71,7 +80,7 @@ cd cs
 csc /nologo /target:winexe /optimize+ /platform:anycpu ^
  /r:System.dll /r:System.Core.dll /r:System.Drawing.dll /r:System.Windows.Forms.dll /r:System.Security.dll ^
  /win32icon:..\assets\icon.ico /out:"Quiddre Shield.exe" ^
- Theme.cs Core.cs Deep.cs Env.cs Hung.cs Map.cs MemInfo.cs Pages.cs Pages2.cs Main.cs SelfTest.cs Tools.cs Rm.cs Svc.cs
+ Theme.cs Core.cs Deep.cs Env.cs Hung.cs Map.cs MemInfo.cs Pages.cs Pages2.cs Main.cs SelfTest.cs Tools.cs Rm.cs Svc.cs Guard.cs
 ```
 
 仓库根目录的 `build-cs.bat` 是同一串命令，图标路径必须写绝对路径或按脚本里的 `%~dp0` 解析，相对路径会按 csc 的工作目录解析导致失败。
@@ -101,6 +110,7 @@ csc /nologo /target:winexe /optimize+ /platform:anycpu ^
 - `cs/Map.cs`：目录树扫描、缓存、treemap 布局、配色。
 - `cs/Rm.cs`：Restart Manager 查询文件占用。
 - `cs/Svc.cs`：注册表 Services 枚举、签名判定、停止与禁用。
+- `cs/Guard.cs`：四处自启汇总（Run / 启动夹 / 计划任务 / 自启服务）与撤销。
 - `cs/MemInfo.cs`：内存五列（硬错误/秒、提交、工作集、可共享、专用）。
 - `cs/Pages.cs` / `cs/Pages2.cs`：各页控件与后台任务调度。
 - `cs/SelfTest.cs`：`--selftest` 的自检项。
@@ -113,6 +123,6 @@ csc /nologo /target:winexe /optimize+ /platform:anycpu ^
 - 不用 UPX 之类压缩壳，压缩壳只会拉高杀软误报。
 - 危险动作一律先备份或留证据，能还原。
 
-版本线：1.1 起是 Python + tkinter，打包后 7.9 MB；1.5 起改 C#，成品 200 KB 级；1.5.5 上线可拖动的空间地图；1.6 换新界面；1.6.1 补浅色地图专用配色与扫描实现；1.7 加地图缓存与边扫边画，新增占用排查、服务与驱动两页。
+版本线：1.1 起是 Python + tkinter，打包后 7.9 MB；1.5 起改 C#，成品 200 KB 级；1.5.5 上线可拖动的空间地图；1.6 换新界面；1.6.1 补浅色地图专用配色与扫描实现；1.7 加地图缓存与边扫边画，新增占用排查、服务与驱动两页；1.8 把计划任务与自动启动的服务并进自启守卫。
 
 许可证 MIT，见 `LICENSE`。

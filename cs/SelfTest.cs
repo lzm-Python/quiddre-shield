@@ -87,6 +87,43 @@ namespace QS
 
             try
             {
+                // 拿假样本走一遍标红判定，不往注册表里写东西
+                string win = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+                string tmp = Path.Combine(Path.GetTempPath(), "qs_probe.exe");
+                SvcItem s1 = new SvcItem();
+                s1.Path = tmp; s1.Start = 2; s1.Kind = "服务";
+                Svc.Judge(s1, win.ToLower());
+                File.WriteAllText(tmp, "x");
+                SvcItem s2 = new SvcItem();
+                s2.Path = tmp; s2.Start = 2; s2.Kind = "服务";
+                Svc.Judge(s2, win.ToLower());
+                try { File.Delete(tmp); } catch { }
+                SvcItem s3 = new SvcItem();
+                s3.Path = Path.Combine(win, "System32", "svchost.exe"); s3.Start = 2; s3.Kind = "服务";
+                Svc.Judge(s3, win.ToLower());
+                o.AppendLine("标红样本：不存在→" + (s1.Risk.Length > 0 ? s1.Risk : "(空)") + " / temp 落地→" + (s2.Risk.Length > 0 ? s2.Risk : "(空)") + " / 系统文件→" + (s3.Risk.Length > 0 ? s3.Risk : "(空)") + " 签名 " + s3.Sig);
+            }
+            catch (Exception e) { o.AppendLine("judge " + e.Message); }
+
+            try
+            {
+                List<AutoItem> au = Guard.All();
+                int nRun = 0, nStart = 0, nTask = 0, nSvc = 0, nMiss = 0;
+                foreach (AutoItem a in au)
+                {
+                    if (a.Kind == "run") nRun++;
+                    else if (a.Kind == "startup") nStart++;
+                    else if (a.Kind == "task") nTask++;
+                    else nSvc++;
+                    if (a.State == "文件缺失") nMiss++;
+                }
+                o.AppendLine("自启合计 " + au.Count + "：注册表 " + nRun + " / 启动夹 " + nStart + " / 计划任务 " + nTask + " / 服务 " + nSvc + "，落地缺失 " + nMiss);
+                if (Guard.LastErr.Length > 0) o.AppendLine("任务读取报错 " + Guard.LastErr);
+            }
+            catch (Exception e) { o.AppendLine("guard " + e.Message); }
+
+            try
+            {
                 string err;
                 List<Occupant> oc = Rm.Who(System.Diagnostics.Process.GetCurrentProcess().MainModule.FileName, out err);
                 o.AppendLine("占用查询 " + (oc == null ? ("失败 " + err) : (oc.Count + " 个进程")));

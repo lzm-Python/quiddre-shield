@@ -37,47 +37,67 @@ namespace QS
         void BuildGuard()
         {
             Panel pg = NewPage("guard");
-            Header(pg, "自启守卫", "盯 8 条 Run/RunOnce 注册表路径与两个启动文件夹，新写入的当场弹窗；拒绝即删除");
+            Header(pg, "自启守卫", "注册表 Run/RunOnce、启动文件夹、计划任务、自动启动的服务四处一起看；新写入的当场弹窗，选中的可撤销");
             Panel bar; Panel body = Body(pg, out bar);
             gGuard = Grid(body);
-            Col(gGuard, "src", "来源", 118, false);
-            Col(gGuard, "name", "名称", 168, false);
-            Col(gGuard, "cmd", "内容", 420, true);
-            Col(gGuard, "tgt", "落地目标", 320, true);
+            Col(gGuard, "src", "来源", 96, false);
+            Col(gGuard, "name", "名称", 215, false);
+            Col(gGuard, "cmd", "内容", 360, true);
+            Col(gGuard, "tgt", "落地目标", 265, true);
+            Col(gGuard, "st", "状态", 80, false);
             Btn(bar, "刷新", delegate { FillGuard(); }, false);
             Btn(bar, "监控开/关", delegate { Core.Monitor = !Core.Monitor; Core.SaveCfg(); SetStatus(Core.Monitor ? "监控已开" : "监控已关"); }, false);
-            Btn(bar, "删除选中", delegate { DelGuardRow(); }, false);
+            Btn(bar, "撤销选中", delegate { RevokeGuard(); }, false);
             Btn(bar, "白名单清空", delegate { Core.White.Clear(); Core.SaveCfg(); SetStatus("白名单已清空"); }, false);
             FillGuard();
         }
 
         void FillGuard()
         {
-            gGuard.Rows.Clear();
-            Dictionary<string, string> r = Core.ReadRuns();
-            foreach (KeyValuePair<string, string> kv in r)
+            SetStatus("正在读自启项…");
+            Bg(delegate
             {
-                string[] sp = kv.Key.Split('|');
-                string t = Core.TargetOf(kv.Value);
-                Row(gGuard, sp[0], sp[1], kv.Value, t);
-            }
-            foreach (KeyValuePair<string, string> kv in Core.ReadStartup())
-            {
-                string[] sp = kv.Key.Split('|');
-                Row(gGuard, sp[0], sp[1], kv.Value, kv.Value);
-            }
-            SetStatus("自启项 " + gGuard.Rows.Count + " 个   监控" + (Core.Monitor ? "开" : "关") + "   白名单 " + Core.White.Count);
+                List<AutoItem> its = Guard.All();
+                UI(delegate
+                {
+                    gGuard.Rows.Clear();
+                    int nRun = 0, nStart = 0, nTask = 0, nSvc = 0, nBad = 0;
+                    foreach (AutoItem a in its)
+                    {
+                        int idx = gGuard.Rows.Add(a.Src, a.Name, a.Cmd, a.Target, a.State);
+                        DataGridViewRow r = gGuard.Rows[idx];
+                        r.Tag = a;
+                        Color fg = TXT, bg = GRID;
+                        if (a.State == "文件缺失") { fg = RED; bg = DANGERBG; nBad++; }
+                        else if (a.Sys) fg = DIM;
+                        r.DefaultCellStyle.ForeColor = fg;
+                        r.DefaultCellStyle.BackColor = bg;
+                        r.DefaultCellStyle.SelectionForeColor = fg;
+                        r.DefaultCellStyle.SelectionBackColor = SELROW;
+                        foreach (DataGridViewCell c in r.Cells) c.ToolTipText = a.Cmd + "\r\n" + a.Extra;
+                        if (a.Kind == "run") nRun++;
+                        else if (a.Kind == "startup") nStart++;
+                        else if (a.Kind == "task") nTask++;
+                        else nSvc++;
+                    }
+                    SetStatus("自启 " + its.Count + " 项：注册表 " + nRun + " / 启动夹 " + nStart + " / 计划任务 " + nTask
+                        + " / 服务 " + nSvc + (nBad > 0 ? "   落地缺失 " + nBad : "")
+                        + "   监控" + (Core.Monitor ? "开" : "关") + "   白名单 " + Core.White.Count);
+                });
+            });
         }
 
-        void DelGuardRow()
+        void RevokeGuard()
         {
-            if (gGuard.SelectedRows.Count == 0) return;
-            DataGridViewRow r = gGuard.SelectedRows[0];
-            string src = Convert.ToString(r.Cells[0].Value);
-            string nm = Convert.ToString(r.Cells[1].Value);
-            if (MessageBox.Show("删除这条自启？\r\n" + src + "\\" + nm, Core.APP, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
-            bool ok = src == "启动文件夹" ? Core.DelStartup(nm) : Core.DelRun(src, nm);
-            SetStatus(ok ? "已删除 " + nm : "删除失败 " + nm);
+            if (gGuard.SelectedRows.Count == 0) { SetStatus("先选一行"); return; }
+            AutoItem a = gGuard.SelectedRows[0].Tag as AutoItem;
+            if (a == null) return;
+            string tip = a.Kind == "svc" ? "把这个服务改成禁用？下一次开机不再拉起。\r\n"
+                : (a.Kind == "task" ? "禁用这个计划任务？\r\n" : "删除这条自启？\r\n");
+            if (MessageBox.Show(tip + a.Src + "    " + a.Name, Core.APP, MessageBoxButtons.YesNo, MessageBoxIcon.Warning) != DialogResult.Yes) return;
+            string msg = Guard.Disable(a);
+            Core.Log(msg);
+            SetStatus(msg);
             FillGuard();
         }
 
